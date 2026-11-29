@@ -1,10 +1,11 @@
-// Runs the herdr CLI. The bridge never opens herdr's socket itself: `HERDR_BIN_PATH` (set by herdr for plugin
-// commands) or `herdr` on PATH handles Unix sockets, Windows named pipes and `--machine` forwarding over SSH.
+// Runs the herdr CLI. The bridge never opens herdr's socket itself: `HERDR_BIN_PATH` (set by herdr in its panes and
+// plugin commands) or `herdr` on PATH handles Unix sockets, Windows named pipes and `--machine` forwarding over SSH.
 
 import { execFile } from "node:child_process";
 
+/** `HERDR_BAR_HERDR` wins: herdr sets `HERDR_BIN_PATH` in every pane, so the other order would ignore an override. */
 export function herdrBin(env = process.env) {
-  return env.HERDR_BIN_PATH || env.HERDR_BAR_HERDR || "herdr";
+  return env.HERDR_BAR_HERDR || env.HERDR_BIN_PATH || "herdr";
 }
 
 /**

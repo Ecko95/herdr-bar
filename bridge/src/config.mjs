@@ -30,12 +30,20 @@ export function ensureDir(dir) {
 export function loadToken(env = process.env, { rotate = false } = {}) {
   const p = paths(env);
   ensureDir(p.dir);
-  if (!rotate && existsSync(p.token)) {
+  const exists = existsSync(p.token);
+  if (!rotate && exists) {
     const token = readFileSync(p.token, "utf8").trim();
     if (/^[0-9a-f]{64}$/.test(token)) return token;
   }
   const token = newToken();
-  writeFileSync(p.token, `${token}\n`, { mode: 0o600 });
+  try {
+    // A first token is created exclusively: of two runs at once (the startup hook and a pair), one makes it and the
+    // other reads it back, so both hand out the same token.
+    writeFileSync(p.token, `${token}\n`, { mode: 0o600, flag: exists || rotate ? "w" : "wx" });
+  } catch (err) {
+    if (err.code === "EEXIST") return loadToken(env);
+    throw err;
+  }
   try {
     chmodSync(p.token, 0o600);
   } catch {
@@ -88,12 +96,23 @@ function readWslMode() {
 }
 
 /**
+ * Adapters a bar on your desk cannot reach: Docker and container bridges, VirtualBox and VMware host-only networks,
+ * Hyper-V's `vEthernet (WSL)` on Windows, and VPN tunnels. Their private addresses look like a LAN, but are not.
+ */
+export function isVirtualInterface(name) {
+  return /^(docker|br-|veth|virbr|vboxnet|vmnet|lxcbr|lxdbr|cni|flannel|podman|utun|bridge\d|wg|tun|tap|zt|nordlynx)|vEthernet|VirtualBox|VMware|Hyper-V|WSL|Tailscale|WireGuard|OpenVPN|NordVPN|ProtonVPN|ZeroTier/i.test(
+    name,
+  );
+}
+
+/**
  * This computer's addresses the bar can reach: private IPv4 only, Wi-Fi or Ethernet first, the USB link
  * (10.0.4.x, the bar's own USB network) last.
  */
-export function lanAddresses() {
+export function lanAddresses(interfaces = networkInterfaces()) {
   const out = [];
-  for (const [name, list] of Object.entries(networkInterfaces())) {
+  for (const [name, list] of Object.entries(interfaces)) {
+    if (isVirtualInterface(name)) continue;
     for (const a of list ?? []) {
       if (a.family !== "IPv4" && a.family !== 4) continue;
       if (a.internal || !isLanAddress(a.address)) continue;
@@ -101,4 +120,14 @@ export function lanAddresses() {
     }
   }
   return out.sort((a, b) => Number(a.usb) - Number(b.usb));
+}
+
+/**
+ * Where the BUSY Bar Emulator puts its command line, written as a user pastes it. The emulator runs on macOS and
+ * Windows only; under WSL it runs on the Windows side, so `forWindows` picks the Windows path.
+ */
+export function emulatorCli(os = platform(), { forWindows = false } = {}) {
+  if (forWindows || os === "win32") return '& "$env:LOCALAPPDATA\\busy-emulator\\bin\\busy-emulator.exe"';
+  if (os === "darwin") return "~/.busy-emulator/bin/busy-emulator";
+  return null;
 }

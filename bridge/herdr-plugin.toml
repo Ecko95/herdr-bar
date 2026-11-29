@@ -26,6 +26,7 @@ command = ["node", "bin/herdr-bar-bridge.mjs", "restart"]
 id = "pair"
 title = "Herdr Bar pairing"
 placement = "popup"
-width = 76
-height = 14
+# herdr gives a popup (width - 3) x (height - 2) characters inside; pair's longest line is 86.
+width = 90
+height = 24
 command = ["node", "bin/herdr-bar-bridge.mjs", "pair", "--wait"]

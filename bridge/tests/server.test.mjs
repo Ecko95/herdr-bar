@@ -38,12 +38,14 @@ test("every request needs the token", async () => {
     assert.equal(res.status, 401, path);
     assert.equal((await res.json()).error, "unauthorized");
   }
-  assert.equal((await get("/v1/state", { Authorization: "Bearer nope" })).status, 401);
+  const refused = await get("/v1/state", { Authorization: "Bearer nope" });
+  assert.equal(refused.status, 401);
+  assert.equal((await refused.json()).pid, process.pid, "refusals name the bridge's pid, so stop can check it");
 });
 
 test("health names the api, herdr and machines", async () => {
   const body = await (await get("/v1/health")).json();
-  assert.deepEqual(body, { api: 1, bridge: "1.0.0", herdr: "0.9.5", actions: false, machines: [{ id: "local", label: "Local", reachable: true }] });
+  assert.deepEqual(body, { api: 1, bridge: "1.0.0", pid: process.pid, herdr: "0.9.5", actions: false, machines: [{ id: "local", label: "Local", reachable: true }] });
 });
 
 test("state: full first, then a tiny unchanged answer", async () => {
@@ -115,18 +117,23 @@ test("actions are off by default", async () => {
   assert.equal((await res.json()).error, "actions_disabled");
 });
 
-test("actions are pinned to the revision the bar saw", async () => {
-  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 95 })).status, 409);
+test("actions are pinned to the revision and status change the bar saw", async () => {
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 95, seq: 7 })).status, 409);
+  // herdr keeps `revision` through a status change; only `seq` shows that the prompt is a different one.
+  const stale = await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96, seq: 6 });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { error: "stale", message: "the agent changed since the bar looked", revision: 96, seq: 7, status: "blocked" });
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96 })).status, 409, "seq is required");
   assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus" })).status, 409);
-  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "type", revision: 96, text: "rm -rf /" })).status, 400, "no free text, ever");
-  const ok = await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96 });
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "type", revision: 96, seq: 7, text: "rm -rf /" })).status, 400, "no free text, ever");
+  const ok = await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96, seq: 7 });
   assert.equal(ok.status, 200);
   assert.ok(client.calls.some(([name, m, pane]) => name === "agentFocus" && m === "local" && pane === "w1:p2"));
 });
 
 test("approve and deny only for a blocked agent, and not yet implemented", async () => {
-  assert.equal((await post("/v1/agent/local/w1:p1/action", { action: "approve", revision: 481 })).status, 409, "working, not blocked");
-  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "approve", revision: 96 })).status, 501);
+  assert.equal((await post("/v1/agent/local/w1:p1/action", { action: "approve", revision: 481, seq: 12 })).status, 409, "working, not blocked");
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "approve", revision: 96, seq: 7 })).status, 501);
 });
 
 test("the allow-list refuses other LAN clients", async () => {

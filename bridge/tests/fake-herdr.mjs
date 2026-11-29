@@ -22,9 +22,10 @@ const CYCLE = ["working", "working", "blocked", "done", "idle"];
 function cycled(list) {
   if (process.env.FAKE_HERDR_STATIC) return list;
   const step = Math.floor(Date.now() / 20000);
+  // As in herdr: a status change moves state_change_seq; revision follows the pane's title and metadata only.
   list.result.agents.forEach((a, i) => {
     a.agent_status = CYCLE[(step + i * 2) % CYCLE.length];
-    a.revision += step;
+    a.state_change_seq = (a.state_change_seq ?? 0) + step;
   });
   return list;
 }

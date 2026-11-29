@@ -6,16 +6,17 @@
 //   herdr-bar-bridge stop             stop the background bridge
 //   herdr-bar-bridge restart          stop, then start again
 //   herdr-bar-bridge status           is it running, and on which port
-//   herdr-bar-bridge pair             what to paste into the bar's settings
+//   herdr-bar-bridge pair             what to paste into the bar's settings; starts the bridge if it is not running
 //   herdr-bar-bridge pair --rotate    make a new token (the old one stops working)
 
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { platform } from "node:os";
 import { fileURLToPath } from "node:url";
 import { Feed } from "../src/feed.mjs";
 import { cliClient, herdrBin } from "../src/herdr.mjs";
 import { createBridgeServer } from "../src/server.mjs";
-import { ensureDir, lanAddresses, loadToken, paths, settings, wslInfo } from "../src/config.mjs";
+import { emulatorCli, ensureDir, lanAddresses, loadToken, paths, settings, wslInfo } from "../src/config.mjs";
 
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 /** With --exit-with-herdr, the bridge leaves once Local herdr has been unreachable this long. */
@@ -35,18 +36,51 @@ function readPid() {
   }
 }
 
+/** A process we may signal. One we may not (EPERM) belongs to another user, so it is never our bridge. */
 function alive(pid) {
   try {
     process.kill(pid, 0);
     return true;
-  } catch (err) {
-    return err.code === "EPERM";
+  } catch {
+    return false;
   }
 }
 
-function running() {
+/** The token file as it is; unlike loadToken, never makes one. */
+function savedToken() {
+  try {
+    return readFileSync(paths().token, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Asks the bridge on the pidfile's port for its PID. A pidfile can outlive its bridge (a crash, a reboot,
+ * `wsl --shutdown`) and its PID can be reused, so only a matching PID makes it ours. The bridge sends its PID on
+ * refusals too, so this works with an allow-list or a token file that changed; `tokenOk` says which.
+ */
+async function probe(info) {
+  let host = info.bind && info.bind !== "0.0.0.0" && info.bind !== "::" ? info.bind : "127.0.0.1";
+  if (host.includes(":")) host = `[${host.replace("%", "%25")}]`;
+  try {
+    const res = await fetch(`http://${host}:${info.port}/v1/health`, {
+      headers: { Authorization: `Bearer ${savedToken()}` },
+      signal: AbortSignal.timeout(2000),
+    });
+    const body = await res.json().catch(() => null);
+    return { ours: body?.pid === info.pid, tokenOk: res.ok };
+  } catch {
+    return { ours: false, tokenOk: false };
+  }
+}
+
+/** The pidfile's bridge, with `tokenOk`, if that process really is the bridge; else null. */
+async function running() {
   const info = readPid();
-  return info && alive(info.pid) ? info : null;
+  if (!info || !alive(info.pid)) return null;
+  const { ours, tokenOk } = await probe(info);
+  return ours ? { ...info, tokenOk } : null;
 }
 
 async function serve() {
@@ -93,19 +127,21 @@ async function serve() {
   });
   server.listen(cfg.port, cfg.bind, () => {
     ensureDir(paths().dir);
-    writeFileSync(paths().pid, JSON.stringify({ pid: process.pid, port: cfg.port, version: VERSION, started: Date.now() }));
+    writeFileSync(paths().pid, JSON.stringify({ pid: process.pid, port: cfg.port, bind: cfg.bind, version: VERSION, started: Date.now() }));
     log(`herdr-bar bridge ${VERSION} on ${cfg.bind}:${cfg.port}, herdr ${herdrVersion ?? "not answering yet"}, actions ${cfg.actions ? "on" : "off"}`);
   });
 }
 
-async function start() {
-  const current = running();
+/** Starts the background bridge unless one of this version runs; true once it is up. */
+async function start({ quiet = false } = {}) {
+  const say = quiet ? () => {} : (msg) => console.log(msg);
+  const current = await running();
   if (current && current.version === VERSION) {
-    console.log(`herdr-bar bridge already running (pid ${current.pid}, port ${current.port})`);
-    return;
+    say(`herdr-bar bridge already running (pid ${current.pid}, port ${current.port})`);
+    return true;
   }
   if (current) {
-    console.log(`replacing bridge ${current.version} (pid ${current.pid}) with ${VERSION}`);
+    say(`replacing bridge ${current.version} (pid ${current.pid}) with ${VERSION}`);
     await stop({ quiet: true });
   }
   const p = paths();
@@ -117,7 +153,10 @@ async function start() {
     // Not worth failing a start over.
   }
   const out = openSync(p.log, "a");
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "serve", "--exit-with-herdr"], {
+  // Started by the plugin (herdr sets HERDR_PLUGIN_ID), the bridge leaves with herdr and the startup hook brings it
+  // back. Started from npx, nothing would bring it back, so it stays until stopped.
+  const serveArgs = process.env.HERDR_PLUGIN_ID ? ["serve", "--exit-with-herdr"] : ["serve"];
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...serveArgs], {
     detached: true,
     stdio: ["ignore", out, out],
     windowsHide: true,
@@ -129,30 +168,37 @@ async function start() {
     await new Promise((r) => setTimeout(r, 100));
     const info = readPid();
     if (info?.pid === child.pid) {
-      console.log(`herdr-bar bridge started (pid ${info.pid}, port ${info.port}); log: ${p.log}`);
-      return;
+      say(`herdr-bar bridge started (pid ${info.pid}, port ${info.port}); log: ${p.log}`);
+      return true;
     }
     if (child.exitCode !== null) break;
   }
-  console.error(`herdr-bar bridge did not come up; see ${p.log}`);
+  // Another start (the startup hook, a second pair) may have won the port in the meantime.
+  if (await running()) return true;
+  if (!quiet) console.error(`herdr-bar bridge did not come up; see ${p.log}`);
   process.exitCode = 1;
+  return false;
 }
 
 async function stop({ quiet = false } = {}) {
-  const info = running();
+  const info = await running();
   if (!info) {
     rmSync(paths().pid, { force: true });
     if (!quiet) console.log("herdr-bar bridge is not running");
     return;
   }
-  process.kill(info.pid, "SIGTERM");
+  try {
+    process.kill(info.pid, "SIGTERM");
+  } catch (err) {
+    if (err.code !== "ESRCH") throw err; // gone already
+  }
   for (let i = 0; i < 30 && alive(info.pid); i++) await new Promise((r) => setTimeout(r, 100));
   rmSync(paths().pid, { force: true });
   if (!quiet) console.log(`herdr-bar bridge stopped (pid ${info.pid})`);
 }
 
-function status() {
-  const info = running();
+async function status() {
+  const info = await running();
   if (!info) {
     console.log("herdr-bar bridge: not running");
     process.exitCode = 3;
@@ -161,28 +207,61 @@ function status() {
   console.log(`herdr-bar bridge ${info.version}: running, pid ${info.pid}, port ${info.port}, since ${new Date(info.started).toLocaleString()}`);
 }
 
+const README = "github.com/ecko95/herdr-bar";
+
+/** One line on what may stand between a real bar and the bridge, for each kind of computer. */
+function firewallHint(os, wsl) {
+  if (wsl.wsl) return `Real bars also need a Hyper-V firewall rule: ${README}#herdr-in-wsl`;
+  if (os === "win32") return "If the bar cannot connect, check Windows Firewall: see Windows in the README.";
+  if (os === "darwin") return "If macOS asks whether node may accept incoming connections, choose Allow.";
+  return "If a firewall runs (ufw, firewalld), let your LAN reach this TCP port.";
+}
+
+/**
+ * What to paste into the bar's settings. Pairing is the one step everyone runs, so it also starts the bridge: the
+ * plugin's startup hook only runs when the herdr server starts, not when the plugin is installed. Lines stay under
+ * 87 characters, the width of the plugin's pairing popup.
+ */
 async function pair() {
-  const token = loadToken(process.env, { rotate: flags.has("--rotate") });
-  const port = running()?.port ?? settings().port;
-  const hosts = lanAddresses().map((a) => `${a.address}:${port}`);
+  const rotate = flags.has("--rotate");
+  // A running bridge keeps the token it read at start, so it is stopped before a new token is made, then started again.
+  if (rotate) await stop({ quiet: true });
+  const token = loadToken(process.env, { rotate });
+  let current = await running();
+  // A bridge that rejects the saved token (the file changed after it started) would never let the bar in.
+  if (current && !current.tokenOk) {
+    await stop({ quiet: true });
+    current = null;
+  }
+  const up = current !== null || (await start({ quiet: true }));
+  current = await running();
+  const port = current?.port ?? settings().port;
+  const bind = current?.bind ?? settings().bind;
+  const os = platform();
   const wsl = wslInfo();
+  // NAT (WSL's default): the bridge's addresses are inside the WSL VM. Windows reaches it on its loopback.
+  const nat = wsl.wsl && wsl.mode !== "mirrored";
+  const hosts = bind !== "0.0.0.0" && bind !== "::" ? [`${bind}:${port}`] : lanAddresses().map((a) => `${a.address}:${port}`);
+  const cli = emulatorCli(os, { forWindows: wsl.wsl });
+
   console.log("Herdr Bar pairing\n");
   console.log("On the bar's web page, open Apps > Herdr Bar and paste:\n");
-  if (wsl.wsl && wsl.mode !== "mirrored") {
-    // NAT (WSL's default): the addresses above are inside the WSL VM. Windows reaches them on its loopback.
-    console.log(`  Computer  127.0.0.1:${port}        (BUSY Bar Emulator on this Windows PC)`);
-    console.log(`  Token     ${token}\n`);
-    console.log(`The bridge runs in WSL${wsl.mode ? ` (${wsl.mode} networking)` : ""}. The emulator reaches it after:`);
-    console.log(`  busy-emulator allow-local ${port}\n`);
-    console.log("A real BUSY Bar cannot reach WSL's NAT network. Switch WSL to mirrored networking, or forward the");
-    console.log("port from Windows; see \"Herdr in WSL\" in github.com/ecko95/herdr-bar.\n");
+  console.log(`  Computer  ${nat ? `127.0.0.1:${port}` : hosts.length > 0 ? hosts.join(",") : `<this computer's LAN address>:${port}`}`);
+  console.log(`  Token     ${token}\n`);
+  if (nat) {
+    console.log(`That address is for the BUSY Bar Emulator on this PC: herdr runs in WSL${wsl.mode ? ` (${wsl.mode})` : ""}.`);
+    console.log(`A real BUSY Bar needs more setup under WSL: ${README}#herdr-in-wsl\n`);
   } else {
-    console.log(`  Computer  ${hosts.length > 0 ? hosts.join(",") : `<this computer's LAN address>:${port}`}`);
-    console.log(`  Token     ${token}\n`);
-    if (wsl.wsl) console.log(`The bridge runs in WSL with mirrored networking. For the emulator on this PC, use 127.0.0.1:${port} after: busy-emulator allow-local ${port}\n`);
+    if (cli) console.log(`For the BUSY Bar Emulator on this computer, use 127.0.0.1:${port} instead.`);
+    console.log(`${firewallHint(os, wsl)}\n`);
   }
-  if (flags.has("--rotate")) console.log("A new token was made. Restart the bridge so it takes effect: herdr-bar-bridge stop && herdr-bar-bridge start\n");
-  if (!running()) console.log("The bridge is not running yet: herdr-bar-bridge start\n");
+  if (cli) {
+    console.log(`The emulator lets the bar app reach this computer after this${wsl.wsl || os === "win32" ? ", in PowerShell" : ""}:`);
+    console.log(`  ${cli} allow-local ${port}`);
+    console.log("Run it again each time the emulator starts.\n");
+  }
+  if (rotate) console.log("A new token was made; the old one no longer works.\n");
+  if (!up) console.log(`The bridge did not start. Its log:\n  ${paths().log}\n`);
   if (flags.has("--wait")) {
     console.log("Press Enter to close.");
     process.stdin.resume();

@@ -42,12 +42,30 @@ export function workspaceLabels(response) {
   return labels;
 }
 
+/** Status words some agents put in their title (Codex, Grok): they would turn the name into the status. */
+const TITLE_STATUS = /\[\s*!\s*\]|\b(?:action required|needs? (?:input|approval|attention)|waiting for (?:input|approval))\b[\s:|-]*/gi;
+
 /**
- * The name the bar shows for an agent: the name it was started with, else what an integration reported, else
- * the agent kind herdr detected.
+ * A terminal title fit to name an agent, or "". It goes out for every agent on every poll, so it is cleaned and
+ * masked like screen lines. A shell's own title (`user@host: ~/dir`, the path) says nothing the folder doesn't.
+ */
+export function titleName(title, kind) {
+  const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const clean = maskSecrets(asciiLine(String(title ?? "").replace(TITLE_STATUS, " "))).replace(/^[\s|:-]+|[\s|:-]+$/g, "");
+  if (plain(clean) === "" || plain(clean) === plain(kind) || plain(clean) === `${plain(kind)}code`) return "";
+  if (/^[\w.-]+@[\w.-]+:/.test(clean) || /^(~|\/|[A-Za-z]:\\)/.test(clean)) return "";
+  return clean;
+}
+
+/**
+ * The name the bar shows for an agent: the name it was started with, else what an integration reported, else its
+ * terminal title (Claude Code sets it to the task), else the folder it runs in, else the agent kind herdr detected.
+ * A title that only repeats the kind ("Claude Code") is skipped, so two panes of one kind stay apart.
  */
 export function agentName(info) {
-  return String(info.name || info.display_agent || info.agent || "agent");
+  const kind = String(info.agent || "agent");
+  const folder = String(info.foreground_cwd || info.cwd || "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+  return String(info.name || info.display_agent || titleName(info.terminal_title_stripped, kind) || folder || kind);
 }
 
 /**
@@ -114,6 +132,7 @@ export function publicAgent(a) {
     status: a.status,
     since: a.since,
     revision: a.revision,
+    seq: a.state_seq,
   };
 }
 
@@ -128,28 +147,51 @@ export function savedMachines(list) {
 // ---------------------------------------------------------------------------------------------------------------
 // Screen text for the detail view.
 
+/** `user:password@` in a URL keeps the user and loses the password, up to the last `@` (a password may hold one). */
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/]+@/gi;
+
+/**
+ * `password=…`, `DATABASE_PASSWORD=…`, `"api_key": "…"`, `JWT_SECRET: …`, `Authorization: Bearer …` and the like keep
+ * the key and lose the value. The keyword may end a longer name (`STRIPE_SECRET_KEY`, `DB_PASS`), so it is matched
+ * after any non-letter, not only at a word boundary; `password` anywhere (`PGPASSWORD`).
+ */
+const KEY_VALUE =
+  /((?:(?<![A-Za-z0-9])(?:api[_-]?key|key|secret|token|pwd|pass(?![a-z])|credentials?|authorization|bearer)|passw(?:or)?d)[A-Za-z0-9_-]*["']?\s*(?:=>|[:=])\s*(?:bearer\s+)?)("[^"]*"|'[^']*'|\S+)/gi;
+/** A bare `key:` or `token:` is often ordinary text (`key: value`, `Tokens: 12k`); its value is masked only when it looks opaque. */
+const STRONG_KEY = /passw|pass(?![a-z])|secret|credential|authorization|bearer|api[_-]?key|pwd/i;
+/** `--password x`, `--api-key=x` on a command line. */
+const FLAG_VALUE = /(--(?:passw(?:or)?d|pass|token|api[_-]?key|secret|auth(?:-token)?)(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi;
+
 const SECRET_PATTERNS = [
   // Provider keys and tokens with well-known prefixes.
-  /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
+  /\b(?:sk|rk)[-_][A-Za-z0-9_-]{16,}/g,
+  /\bpk[-_](?:live|test)[-_][A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}/g,
+  /\bnpm_[A-Za-z0-9]{30,}/g,
+  /\bhf_[A-Za-z0-9]{30,}/g,
   /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}/g,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-  // `password=…`, `token: …`, `Authorization: Bearer …` and the like keep the key and lose the value.
-  /\b((?:api[_-]?key|secret|token|passw(?:or)?d|authorization|bearer)\s*[:=]\s*(?:bearer\s+)?)("[^"]*"|'[^']*'|\S+)/gi,
   // Long opaque runs: hex or base64 of 32+ characters.
   /\b[A-Fa-f0-9]{32,}\b/g,
-  /\b[A-Za-z0-9+/]{40,}={0,2}/g,
 ];
+const BASE64_RUN = /\b[A-Za-z0-9+/]{40,}={0,2}/g;
+/**
+ * A run of word-like path segments (`src/components/dashboard/charts/LineChart`, `Users/me/Projects/app`) is a file
+ * path, not base64. Random base64 (an AWS secret key) has capitals inside its segments, so it still gets masked.
+ */
+const PATH_RUN = /^(?:[A-Za-z][a-z0-9]*\/){2,}[A-Za-z][A-Za-z0-9]*$/;
 
 export function maskSecrets(line) {
-  let out = line;
-  for (const pattern of SECRET_PATTERNS) {
-    out = out.replace(pattern, (match, key) => (typeof key === "string" && key !== match && /[:=]/.test(key) ? `${key}****` : "****"));
-  }
-  return out;
+  let out = line
+    .replace(URL_CREDENTIALS, "$1****@")
+    .replace(FLAG_VALUE, "$1****")
+    .replace(KEY_VALUE, (match, key, value) => (STRONG_KEY.test(key) || value.replace(/^["']|["']$/g, "").length >= 16 ? `${key}****` : match));
+  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, "****");
+  return out.replace(BASE64_RUN, (run) => (PATH_RUN.test(run) ? run : "****"));
 }
 
 /**

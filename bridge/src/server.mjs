@@ -45,11 +45,12 @@ export function createBridgeServer({ feed, client, token, allowList = [], action
     const url = new URL(req.url ?? "/", "http://bridge");
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
-    if (!clientAllowed(req.socket.remoteAddress, allowList)) return send(res, 403, { error: "not_lan", message: "the bridge only answers clients on your local network" });
-    if (!tokenMatches(token, bearer(req.headers.authorization))) return send(res, 401, { error: "unauthorized", message: "missing or wrong token" });
+    // `pid` on every answer, refusals included: `herdr-bar-bridge stop` checks it before it signals a process.
+    if (!clientAllowed(req.socket.remoteAddress, allowList)) return send(res, 403, { error: "not_lan", message: "the bridge only answers clients on your local network", pid: process.pid });
+    if (!tokenMatches(token, bearer(req.headers.authorization))) return send(res, 401, { error: "unauthorized", message: "missing or wrong token", pid: process.pid });
 
     if (req.method === "GET" && path === "/v1/health") {
-      return send(res, 200, { api: API, bridge: version, herdr: herdrVersion(), actions: actionsEnabled, machines: feed.machineList() });
+      return send(res, 200, { api: API, bridge: version, pid: process.pid, herdr: herdrVersion(), actions: actionsEnabled, machines: feed.machineList() });
     }
 
     if (req.method === "GET" && path === "/v1/state") {
@@ -99,12 +100,15 @@ export function createBridgeServer({ feed, client, token, allowList = [], action
         try {
           body = JSON.parse(await readBody(req));
         } catch {
-          return send(res, 400, { error: "bad_body", message: 'expected {"action":"approve"|"deny"|"focus","revision":<n>}' });
+          return send(res, 400, { error: "bad_body", message: 'expected {"action":"approve"|"deny"|"focus","revision":<n>,"seq":<n>}' });
         }
         const action = body?.action;
         if (!ACTIONS.includes(action)) return send(res, 400, { error: "bad_action", message: `action must be one of ${ACTIONS.join(", ")}` });
-        // Pin the agent: a press made for one screen must never land on another prompt.
-        if (typeof body.revision !== "number" || body.revision !== agent.revision) return send(res, 409, { error: "stale", message: "the agent changed since the bar looked", revision: agent.revision, status: agent.status });
+        // Pin the agent: a press made for one screen must never land on another prompt. herdr's `revision` follows
+        // the pane's title and metadata but not its status; `seq` (state_change_seq) moves on every status change.
+        if (body.revision !== agent.revision || body.seq !== agent.state_seq) {
+          return send(res, 409, { error: "stale", message: "the agent changed since the bar looked", revision: agent.revision, seq: agent.state_seq, status: agent.status });
+        }
         if (action === "focus") {
           try {
             await client.agentFocus(agent.machine === "local" ? null : agent.machine, agent.pane);

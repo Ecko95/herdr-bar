@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   HerdrError,
+  agentName,
+  titleName,
   asciiLine,
   countStatuses,
   feedStatus,
@@ -43,7 +45,7 @@ test("agents are normalised with names, workspaces and keys", () => {
   const [claude, reviewer, pi, gemini, opencode] = agents;
   assert.deepEqual(
     { key: claude.key, agent: claude.agent, name: claude.name, workspace: claude.workspace, status: claude.status, revision: claude.revision },
-    { key: "local/w1:p1", agent: "claude", name: "claude", workspace: "api", status: "working", revision: 481 },
+    { key: "local/w1:p1", agent: "claude", name: "api", workspace: "api", status: "working", revision: 481 },
   );
   assert.equal(reviewer.name, "reviewer", "a started agent's name wins");
   assert.equal(reviewer.status, "blocked");
@@ -51,6 +53,17 @@ test("agents are normalised with names, workspaces and keys", () => {
   assert.equal(gemini.status, "idle");
   assert.equal(gemini.herdr_status, "unknown");
   assert.equal(opencode.workspace, "w3", "an unknown workspace falls back to its id");
+  assert.equal(claude.name, "api", "no name or title: the folder it runs in");
+  assert.equal(opencode.name, "opencode", "nothing else known: the agent kind");
+});
+
+test("unnamed agents of one kind stay apart by their terminal title", () => {
+  const base = { agent: "claude", cwd: "/home/dev/shop" };
+  assert.equal(agentName({ ...base, terminal_title_stripped: "audio-rework" }), "audio-rework");
+  assert.equal(agentName({ ...base, terminal_title_stripped: "Claude Code" }), "shop", "a title that only names the kind is skipped");
+  assert.equal(agentName({ ...base, terminal_title_stripped: "claude" }), "shop");
+  assert.equal(agentName({ ...base, foreground_cwd: "C:\\Users\\me\\api", terminal_title_stripped: "" }), "api", "Windows paths too");
+  assert.equal(agentName({ ...base, name: "reviewer", terminal_title_stripped: "audio-rework" }), "reviewer");
 });
 
 test("since is kept while the status holds and reset when it changes", () => {
@@ -77,7 +90,7 @@ test("agents sort blocked, done, working, idle, then oldest first", () => {
 
 test("the public agent leaves bookkeeping out", () => {
   const [a] = stampSince(machineAgents(json("agent-list.local.json"), "local"), [], 1);
-  assert.deepEqual(Object.keys(publicAgent(a)).sort(), ["agent", "key", "machine", "name", "pane", "revision", "since", "status", "workspace"]);
+  assert.deepEqual(Object.keys(publicAgent(a)).sort(), ["agent", "key", "machine", "name", "pane", "revision", "seq", "since", "status", "workspace"]);
 });
 
 test("only enabled saved machines are polled", () => {
@@ -102,6 +115,44 @@ test("maskSecrets catches common token shapes", () => {
   assert.equal(maskSecrets("password = 'hunter22'"), "password = ****");
   assert.equal(maskSecrets("AKIAABCDEFGHIJKLMNOP"), "****");
   assert.equal(maskSecrets("ordinary words stay"), "ordinary words stay");
+});
+
+test("maskSecrets catches env-style names, more provider prefixes and URL passwords", () => {
+  // Built from parts, so no secret-shaped literal sits in the repo.
+  const v = "Q7x" + "9".repeat(21);
+  assert.equal(maskSecrets(`DATABASE_PASSWORD=${v}`), "DATABASE_PASSWORD=****");
+  assert.equal(maskSecrets(`JWT_SECRET: ${v}`), "JWT_SECRET: ****");
+  assert.equal(maskSecrets(`STRIPE_SECRET_KEY=${v}`), "STRIPE_SECRET_KEY=****");
+  assert.equal(maskSecrets(`export MY_SERVICE_TOKEN="${v}"`), "export MY_SERVICE_TOKEN=****");
+  for (const prefix of ["sk_live_", "rk_test_", "glpat-", "npm_", "hf_"]) {
+    assert.equal(maskSecrets(`key is ${prefix}${"a1".repeat(18)}`), "key is ****", prefix);
+  }
+  assert.equal(maskSecrets(`postgres://admin:${v}@db:5432/app`), "postgres://admin:****@db:5432/app");
+  assert.equal(maskSecrets("see https://example.com/docs and src/app/main.ts:12"), "see https://example.com/docs and src/app/main.ts:12");
+});
+
+test("maskSecrets: quoted keys, CLI flags, PGPASSWORD, URL passwords with @, and ordinary text left alone", () => {
+  const v = "Q7x" + "9".repeat(21);
+  assert.equal(maskSecrets(`"password": "${v}"`), '"password": ****');
+  assert.equal(maskSecrets(`PGPASSWORD=${v} psql`), "PGPASSWORD=**** psql");
+  assert.equal(maskSecrets(`DB_PASS=${v}`), "DB_PASS=****");
+  assert.equal(maskSecrets(`run --password ${v} --api-key=${v}`), "run --password **** --api-key=****");
+  const url = maskSecrets(`postgres://u:p@ss${v}@db/app`);
+  assert.ok(!url.includes(v) && url.endsWith("@db/app"), "a password holding @ is masked to the last @");
+  const awsLike = "wJalr" + "XUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY";
+  assert.equal(maskSecrets(`secret is ${awsLike}`), "secret is ****", "base64 with slashes is not a path");
+  for (const plain of ["Tokens: 12k", "key: value", "passed: 12 tests", "mkdir -p src/app", "--token-limit 5", "Read(src/components/dashboard/widgets/charts/LineChart.tsx)"]) {
+    assert.equal(maskSecrets(plain), plain);
+  }
+});
+
+test("terminal titles are cleaned before they name an agent", () => {
+  assert.equal(titleName("joshua@desk: ~/dev/shop", "maki"), "", "a shell's title says nothing");
+  assert.equal(titleName("~/dev/shop", "maki"), "");
+  assert.equal(titleName("Action Required | fix login", "codex"), "fix login", "status words come out");
+  assert.equal(titleName("[ ! ] Action Required", "grok"), "");
+  assert.equal(titleName("deploy │ api", "claude"), "deploy api", "ASCII only, like screen lines");
+  assert.equal(titleName(`DB_PASSWORD=${"Q7x" + "9".repeat(21)}`, "claude"), "DB_PASSWORD=****", "masked like screen lines");
 });
 
 test("asciiLine drops box drawing and keeps punctuation readable", () => {
