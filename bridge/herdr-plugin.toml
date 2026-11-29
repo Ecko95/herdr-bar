@@ -1,0 +1,32 @@
+# Herdr Bar bridge: shows every agent in this herdr session on a BUSY Bar.
+# The startup hook starts the bridge in the background; it stops on its own once the herdr server is gone.
+id = "ecko95.herdr-bar"
+name = "Herdr Bar"
+version = "1.0.0"
+min_herdr_version = "0.9.1"
+description = "Serve your agents' status to a BUSY Bar on your local network"
+platforms = ["linux", "macos", "windows"]
+
+[[startup]]
+command = ["node", "bin/herdr-bar-bridge.mjs", "start"]
+
+[[actions]]
+id = "pair"
+title = "Herdr Bar: show pairing details"
+contexts = ["global"]
+command = ["node", "bin/herdr-bar-bridge.mjs", "open-pair"]
+
+[[actions]]
+id = "restart"
+title = "Herdr Bar: restart the bridge"
+contexts = ["global"]
+command = ["node", "bin/herdr-bar-bridge.mjs", "restart"]
+
+[[panes]]
+id = "pair"
+title = "Herdr Bar pairing"
+placement = "popup"
+# herdr gives a popup (width - 3) x (height - 2) characters inside; pair's longest line is 86.
+width = 90
+height = 24
+command = ["node", "bin/herdr-bar-bridge.mjs", "pair", "--wait"]

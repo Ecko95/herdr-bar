@@ -1,0 +1,10 @@
+╭──────────────────────────────────────────────╮
+│ codex wants to run a command                  │
+│                                               │
+│   npm publish --token=npm_abcdefghijklmnop    │
+│                                               │
+│ › 1. Yes, run it                              │
+│   2. No, tell codex what to do differently    │
+╰──────────────────────────────────────────────╯
+
+  export OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx

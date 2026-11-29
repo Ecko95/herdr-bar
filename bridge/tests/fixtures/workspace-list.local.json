@@ -1,0 +1,4 @@
+{"id":"cli:workspace:list","result":{"type":"workspace_list","workspaces":[
+{"workspace_id":"w1","number":1,"label":"api","focused":true,"pane_count":2,"tab_count":1,"active_tab_id":"w1:t1","agent_status":"blocked"},
+{"workspace_id":"w2","number":2,"label":"docs","focused":false,"pane_count":2,"tab_count":1,"active_tab_id":"w2:t1","agent_status":"done"}
+]}}

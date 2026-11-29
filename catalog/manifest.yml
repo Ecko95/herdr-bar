@@ -1,0 +1,43 @@
+# Draft of applications/io.github.ecko95.herdr_bar/manifest.yml for busy-app/busy-apps-catalog.
+# Before the PR: set commit_sha to the full 40-character SHA of the commit to publish, add the screenshots (captured on
+# the bar or in the BUSY Bar Emulator) to app/screenshots/ at that commit, and check every limit in CONTRIBUTING.md.
+sourcecode:
+  type: git
+  location:
+    origin: https://github.com/ecko95/herdr-bar.git
+    commit_sha: 0000000000000000000000000000000000000000  # v1.0.0, replace before the PR
+    subdir: app
+category: dev-monitoring
+short_description: Every coding agent in your herdr session, on every machine, with an alert the moment one is blocked.
+description: |-
+  Your whole herd at a glance. Herdr Bar shows every coding agent in your herdr session on the bar: Claude Code, Codex, pi and any other agent herdr detects, on your computer and on every machine herdr reaches over SSH. The moment one is blocked on a question, the bar turns amber, blinks its light, chimes once and tells you who needs you.
+
+  ## Install
+
+  Works with herdr on macOS, Linux and Windows, including herdr in WSL. You need herdr 0.9.1 or newer (herdr.dev/docs/install), Node.js 20 or newer and git on that computer.
+
+  1. In a terminal: herdr plugin install ecko95/herdr-bar/bridge
+  2. Start the bridge and show the pairing details: herdr plugin action invoke ecko95.herdr-bar.pair
+  3. On the bar's web page, open Apps, then Herdr Bar, and paste Computer and Token.
+
+  Firewall, emulator and WSL notes for each kind of computer are in the README.
+
+  ## Controls
+
+  - **Wheel**: from the counters, opens the list; in the list, moves through the agents.
+  - **Start** or **wheel press**: opens an agent; on an alert, opens the agent that needs you.
+  - **Back**: goes up a level; from the counters, closes the app.
+
+  The back screen shows every agent as its status icon by machine, and the blocked agent's last screen lines. Alerts arrive while the app is open; the chime can be turned off in the settings.
+
+  More, including the open feed other displays can use: [github.com/ecko95/herdr-bar](https://github.com/ecko95/herdr-bar)
+
+  herdr is a project of its authors; not affiliated. Claude and Claude Code are trademarks of Anthropic, PBC, Codex is a trademark of OpenAI, and pi is a project of its authors; not affiliated with any of them.
+changelog: First release in the catalog.
+screenshots:
+  - screenshots/front-1.png  # Herd: counters with one blocked
+  - screenshots/front-2.png  # Alert: "reviewer needs you"
+  - screenshots/front-3.png  # List
+  - screenshots/front-4.png  # Detail
+back_screenshots:
+  - screenshots/back-1.png  # Grid with the blocked agent's screen lines

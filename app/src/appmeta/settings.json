@@ -1,0 +1,54 @@
+{
+  "format_version": 1,
+  "version": 1,
+  "fields": {
+    "host": {
+      "type": "string",
+      "label": "Computer",
+      "description": "Where the bridge runs: address:port, or several separated by commas (the first that answers wins). Shown by the plugin's pairing action.",
+      "default": "",
+      "max_length": 128
+    },
+    "token": {
+      "type": "string",
+      "label": "Token",
+      "description": "The bridge's token, shown by the plugin's pairing action.",
+      "default": "",
+      "max_length": 64,
+      "sensitive": true
+    },
+    "show_idle": {
+      "type": "boolean",
+      "label": "Show idle agents",
+      "description": "List idle agents too. Off, the list shows only agents that are blocked, done or working.",
+      "default": true
+    },
+    "sound": {
+      "type": "boolean",
+      "label": "Alert sound",
+      "description": "Chime once when an agent becomes blocked. The light blinks either way.",
+      "default": true
+    },
+    "install": {
+      "type": "group",
+      "label": "Set up",
+      "description": "On macOS, Linux or Windows (also herdr in WSL): herdr 0.9.1 or newer (herdr.dev/docs/install), Node.js 20 or newer and git. More: github.com/ecko95/herdr-bar",
+      "fields": {
+        "plugin": {
+          "type": "string",
+          "label": "1. Install the herdr plugin",
+          "description": "Paste into a terminal on the computer that runs herdr.",
+          "default": "herdr plugin install ecko95/herdr-bar/bridge",
+          "max_length": 255
+        },
+        "pair": {
+          "type": "string",
+          "label": "2. Start the bridge and show the pairing details",
+          "description": "Run in a herdr pane (or pick Herdr Bar: show pairing details from herdr's actions); the details open in herdr. Paste Computer and Token above.",
+          "default": "herdr plugin action invoke ecko95.herdr-bar.pair",
+          "max_length": 255
+        }
+      }
+    }
+  }
+}
