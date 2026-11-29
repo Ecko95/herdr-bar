@@ -23,10 +23,16 @@
       "description": "List idle agents too. Off, the list shows only agents that are blocked, done or working.",
       "default": true
     },
+    "sound": {
+      "type": "boolean",
+      "label": "Alert sound",
+      "description": "Chime once when an agent becomes blocked. The light blinks either way.",
+      "default": true
+    },
     "install": {
       "type": "group",
       "label": "Set up",
-      "description": "Needs herdr 0.9.1 or newer and Node.js 20 or newer on the computer. More: github.com/ecko95/herdr-bar",
+      "description": "On macOS, Linux or Windows (also herdr in WSL): herdr 0.9.1 or newer (herdr.dev/docs/install), Node.js 20 or newer and git. More: github.com/ecko95/herdr-bar",
       "fields": {
         "plugin": {
           "type": "string",
@@ -37,8 +43,8 @@
         },
         "pair": {
           "type": "string",
-          "label": "2. Show the pairing details",
-          "description": "Run in herdr (or pick Herdr Bar: show pairing details from its actions), then paste Computer and Token above.",
+          "label": "2. Start the bridge and show the pairing details",
+          "description": "Run in a herdr pane (or pick Herdr Bar: show pairing details from herdr's actions); the details open in herdr. Paste Computer and Token above.",
           "default": "herdr plugin action invoke ecko95.herdr-bar.pair",
           "max_length": 255
         }

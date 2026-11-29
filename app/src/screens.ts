@@ -1,8 +1,8 @@
 // What each screen draws, as display/draw elements. Pure functions of the state, so they are unit-tested.
 //
 // Front: 72x16. Back: 160x80, of which the left 148 px are free (the firmware's status bar is on the right).
-// Element ids keep one type for good: the firmware refuses to turn an element into another type, so `*_icon` is
-// always an xpmbitmap, `*_timer` a countdown, `*_bg`, `cursor`, `scrollbar` and `b_d*` rectangles, the rest text.
+// Element ids keep one type for good: the firmware refuses to turn an element into another type, so `*_icon` and
+// `b_i*` are always xpmbitmaps, `*_timer` a countdown, `*_bg`, `cursor` and `scrollbar` rectangles, the rest text.
 
 import { COLORS, ICON_SIZE, STATUS_COLOR, iconData } from "./icons.ts";
 import { type Agent, type State, type Status, ascii, place, summary } from "./model.ts";
@@ -159,29 +159,36 @@ const BACK_W = 148;
 const BACK_H = 80;
 const BACK_LINE = 9;
 const BACK_CHARS = Math.floor(BACK_W / CHAR_W);
-const DOT = 5;
-const DOT_STEP = 7;
+const DOT = ICON_SIZE;
+const DOT_STEP = DOT + 2;
 const DOTS_PER_ROW = Math.floor((BACK_W + DOT_STEP - DOT) / DOT_STEP);
 const MAX_SCREEN_LINES = 4;
+
+/**
+ * The back display is greyscale: the four status colours come out as neighbouring greys. So each agent is its status
+ * icon, and brightness only adds weight: white for what needs you, grey for the rest.
+ */
+const BACK_ICON_COLOR: Record<Status, string> = { blocked: COLORS.white, done: COLORS.white, working: COLORS.grey, idle: COLORS.grey };
 
 function backText(id: string, value: string, x: number, y: number, color: string): Element {
   return { ...text(id, ascii(value, BACK_CHARS), x, y, color), display: "back" };
 }
 
 /**
- * Every agent grouped by machine, one coloured dot each; and while one is blocked, its last screen lines at the
+ * Every agent grouped by machine, one status icon each; and while one is blocked, its last screen lines at the
  * bottom so you can read the question from your chair.
  */
 export function backScreen(state: State, agents: readonly Agent[], blocked: { agent: Agent; lines: readonly string[] } | null): Element[] {
   const out: Element[] = [];
   const reserved = blocked ? (Math.min(MAX_SCREEN_LINES, blocked.lines.length) + 1) * BACK_LINE : 0;
-  const limit = BACK_H - reserved - 2;
+  // The blocked question's letters start 2 px below its top, so the grid may use every row above it.
+  const limit = BACK_H - reserved;
   let y = 0;
   let dot = 0;
   let label = 0;
   for (const m of state.machines) {
     if (y + BACK_LINE > limit) {
-      out.push(backText("b_more", "more machines...", 0, y, COLORS.dim));
+      out.push(backText("b_more", "more machines...", 0, Math.max(0, Math.min(y, limit - BACK_LINE)), COLORS.dim));
       break;
     }
     const mine = agents.filter((a) => a.machine === m.id);
@@ -192,7 +199,8 @@ export function backScreen(state: State, agents: readonly Agent[], blocked: { ag
       const col = i % DOTS_PER_ROW;
       if (col === 0 && i > 0) y += DOT_STEP;
       if (y + DOT > limit) break;
-      out.push({ ...rect(`b_d${dot++}`, col * DOT_STEP, y, DOT, DOT, STATUS_COLOR[mine[i]!.status], { radius: 1 }), display: "back" });
+      const status = mine[i]!.status;
+      out.push({ ...icon(`b_i${dot++}`, status, col * DOT_STEP, y, BACK_ICON_COLOR[status]), display: "back" });
     }
     if (mine.length > 0) y += DOT_STEP + 2;
   }
@@ -214,10 +222,11 @@ export function setupBack(): Element[] {
     ["1. On your computer, run:", COLORS.grey],
     ["herdr plugin install", COLORS.blocked],
     ["  ecko95/herdr-bar/bridge", COLORS.blocked],
-    ["2. Run its pairing action:", COLORS.grey],
+    ["2. Start it and pair: run", COLORS.grey],
     ["Herdr Bar: show pairing details", COLORS.blocked],
     ["3. Bar's web page > Apps >", COLORS.grey],
     ["Herdr Bar: paste both fields", COLORS.grey],
   ];
-  return lines.map(([value, color], i) => backText(`h_${i}`, value, 0, i * (BACK_LINE + 2), color));
+  // 10 px a line: the small font draws 2-6 px below its y, so the eighth line ends at 76 of the 80 rows.
+  return lines.map(([value, color], i) => backText(`h_${i}`, value, 0, i * (BACK_LINE + 1), color));
 }

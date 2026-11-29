@@ -48,23 +48,27 @@ const SCREEN_MS = 2000;
 const SCREEN_LINES = 4;
 /** The bridge's clock comes in whole seconds; a smaller change of the offset is that rounding. */
 const OFFSET_SLACK = 2;
+/** The firmware's own reminder chime, played once per new alert; `shared/<file>` is the API's stock sound form. */
+const ALERT_SOUND = "shared/calendar_event_starts.snd";
 
-type Settings = { bases: string[]; token: string; showIdle: boolean };
+type Settings = { bases: string[]; token: string; showIdle: boolean; sound: boolean };
 type Level = "herd" | "list" | "detail";
 
 async function loadSettings(): Promise<Settings> {
   let host = "";
   let token = "";
   let showIdle = true;
+  let sound = true;
   try {
     const values = await device.settings(APP);
     if (typeof values.host === "string") host = values.host.trim();
     if (typeof values.token === "string") token = values.token.trim();
     if (typeof values.show_idle === "boolean") showIdle = values.show_idle;
+    if (typeof values.sound === "boolean") sound = values.sound;
   } catch (err) {
     console.error(`${APP}: settings unavailable: ${String(err)}`);
   }
-  return { bases: parseHosts(host), token, showIdle };
+  return { bases: parseHosts(host), token, showIdle, sound };
 }
 
 // -- drawing ------------------------------------------------------------------------------------------------------
@@ -107,7 +111,7 @@ function backLines(lines: string[]): Element[] {
 // -- the app ------------------------------------------------------------------------------------------------------
 
 function main(): void {
-  let settings: Settings = { bases: [], token: "", showIdle: true };
+  let settings: Settings = { bases: [], token: "", showIdle: true, sound: true };
   let active = 0;
   let attempts = 0;
   let refused: "token" | "lan" | null = null;
@@ -193,11 +197,14 @@ function main(): void {
     if (alert) {
       const now = Date.now();
       const id = alertId(alert);
-      const led = id !== blinkedFor || now - blinkedAt >= LED_REPEAT_MS ? COLORS.blocked : null;
+      const fresh = id !== blinkedFor;
+      const led = fresh || now - blinkedAt >= LED_REPEAT_MS ? COLORS.blocked : null;
       if (led) {
         blinkedAt = now;
         blinkedFor = id;
       }
+      // The chime goes with the first blink only; the LED keeps repeating while the alert is up.
+      if (fresh && settings.sound) device.play({ application_name: APP, stock_path: ALERT_SOUND }).catch(report);
       return { elements: [...alertScreen(alert, state, pulse), ...back], led };
     }
 

@@ -30,6 +30,11 @@ export const device = {
     await call("DELETE", "display/draw", params);
   },
 
+  /** Plays one of the firmware's shared sounds: `stock_path` is `shared/<file>.snd`, from apps_assets/shared/sounds/. */
+  async play(params: { application_name: string; stock_path: string }): Promise<void> {
+    await call("POST", "audio/play", params);
+  },
+
   async settings(appId: string): Promise<Record<string, unknown>> {
     const parsed = JSON.parse(await call("GET", `apps/settings?app_id=${appId}`)) as { values?: Record<string, unknown> };
     return parsed.values ?? {};

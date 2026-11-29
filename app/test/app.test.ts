@@ -16,6 +16,7 @@ import {
   visibleAgents,
 } from "../src/model.ts";
 import { alertScreen, backScreen, detailScreen, herdScreen, listScreen, listTop, setupBack, type Element } from "../src/screens.ts";
+import { COLORS, iconData } from "../src/icons.ts";
 import manifest from "../src/appmeta/manifest.json" with { type: "json" };
 import settings from "../src/appmeta/settings.json" with { type: "json" };
 
@@ -177,11 +178,17 @@ test("detail and alert screens", () => {
   assert.equal(al.find((e) => e.id === "a_place")!.text, "build-box");
 });
 
-test("back screen: a dot per agent by machine, and the blocked question", () => {
+test("back screen: a status icon per agent by machine, and the blocked question", () => {
   const list = visibleAgents(herd, true);
   const plain = backScreen(herd, list, null);
   checkElements(plain);
-  assert.equal(plain.filter((e) => e.id.startsWith("b_d")).length, 4);
+  const icons = plain.filter((e) => e.id.startsWith("b_i"));
+  assert.equal(icons.length, 4);
+  assert.ok(icons.every((e) => e.type === "xpmbitmap"), "shapes, not colours: the back display is greyscale");
+  const bell = iconData("blocked", COLORS.white);
+  assert.equal(icons.filter((e) => e.data === bell).length, herd.counts.blocked, "what needs you is a white bell");
+  const withQuestion = backScreen(herd, list, { agent: herd.agents[0]!, lines: ["a", "b", "c", "d"] });
+  assert.equal(withQuestion.filter((e) => e.id.startsWith("b_i")).length, 4, "every machine's icons still fit above the question");
   assert.ok(plain.every((e) => e.display === "back"));
   const withLines = backScreen(herd, list, { agent: herd.agents[0]!, lines: ["codex wants to run", "npm publish", "> 1. Yes", "2. No"] });
   checkElements(withLines);

@@ -1,12 +1,13 @@
-// Writes the catalog icons, src/appmeta/icon_front_8x8.png and icon_back_11x11.png: four status dots, as on the
-// back screen (blocked amber, working blue, done green, idle grey). 8-bit RGBA PNGs, no dependencies.
+// Writes the catalog icons, src/appmeta/icon_front_8x8.png and icon_back_11x11.png: four status squares. The front
+// one is 8-bit RGBA in the status colours (blocked amber, working blue, done green, idle grey); the back display is
+// greyscale, and the firmware wants its icon in one grey (#888888), so that one is 8-bit grey + alpha. No dependencies.
 //
 //   node tools/make-icons.mjs
 
 import { writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
-const COLORS = { A: [0xff, 0xb0, 0x00], B: [0x5a, 0xa9, 0xff], G: [0x5f, 0xd0, 0x68], I: [0x8a, 0x8e, 0x9c] };
+const COLORS = { A: [0xff, 0xb0, 0x00], B: [0x5a, 0xa9, 0xff], G: [0x5f, 0xd0, 0x68], I: [0x8a, 0x8e, 0x9c], W: [0x88, 0x88, 0x88] };
 
 const FRONT = [
   "........",
@@ -21,15 +22,15 @@ const FRONT = [
 
 const BACK = [
   "...........",
-  ".AAA...BBB.",
-  ".AAA...BBB.",
-  ".AAA...BBB.",
+  ".WWW...WWW.",
+  ".WWW...WWW.",
+  ".WWW...WWW.",
   "...........",
   "...........",
   "...........",
-  ".GGG...III.",
-  ".GGG...III.",
-  ".GGG...III.",
+  ".WWW...WWW.",
+  ".WWW...WWW.",
+  ".WWW...WWW.",
   "...........",
 ];
 
@@ -54,27 +55,27 @@ function chunk(type, data) {
   return Buffer.concat([len, body, crc]);
 }
 
-function png(rows) {
+/** `grey`: 8-bit grey + alpha (PNG colour type 4), each pixel's luma; else 8-bit RGBA (colour type 6). */
+function png(rows, { grey = false } = {}) {
   const w = rows[0].length;
   const h = rows.length;
+  const bpp = grey ? 2 : 4;
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8; // bits per channel
-  ihdr[9] = 6; // RGBA
-  const raw = Buffer.alloc(h * (1 + w * 4));
+  ihdr[9] = grey ? 4 : 6;
+  const raw = Buffer.alloc(h * (1 + w * bpp));
   rows.forEach((row, y) => {
-    const o = y * (1 + w * 4);
+    const o = y * (1 + w * bpp);
     raw[o] = 0; // no filter
     [...row].forEach((ch, x) => {
       const rgb = COLORS[ch];
-      const p = o + 1 + x * 4;
-      if (rgb) {
-        raw[p] = rgb[0];
-        raw[p + 1] = rgb[1];
-        raw[p + 2] = rgb[2];
-        raw[p + 3] = 0xff;
-      }
+      const p = o + 1 + x * bpp;
+      if (!rgb) return;
+      const px = grey ? [Math.round(0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2])] : rgb;
+      px.forEach((v, c) => (raw[p + c] = v));
+      raw[p + bpp - 1] = 0xff;
     });
   });
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
@@ -82,5 +83,5 @@ function png(rows) {
 
 const dir = new URL("../src/appmeta/", import.meta.url);
 writeFileSync(new URL("icon_front_8x8.png", dir), png(FRONT));
-writeFileSync(new URL("icon_back_11x11.png", dir), png(BACK));
+writeFileSync(new URL("icon_back_11x11.png", dir), png(BACK, { grey: true }));
 console.log("wrote src/appmeta/icon_front_8x8.png and icon_back_11x11.png");
