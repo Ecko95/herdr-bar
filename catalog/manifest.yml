@@ -10,15 +10,17 @@ sourcecode:
 category: dev-monitoring
 short_description: Every coding agent in your herdr session, on every machine, with an alert the moment one is blocked.
 description: |-
-  Your whole herd at a glance. Herdr Bar shows every coding agent in your herdr session on the bar: Claude Code, Codex, pi and any other agent herdr detects, on your computer and on every machine herdr reaches over SSH. The moment one is blocked on a question, the bar turns amber, blinks its light and tells you who needs you.
+  Your whole herd at a glance. Herdr Bar shows every coding agent in your herdr session on the bar: Claude Code, Codex, pi and any other agent herdr detects, on your computer and on every machine herdr reaches over SSH. The moment one is blocked on a question, the bar turns amber, blinks its light, chimes once and tells you who needs you.
 
   ## Install
 
-  You need herdr 0.9.1 or newer and Node.js 20 or newer on your computer.
+  Works with herdr on macOS, Linux and Windows, including herdr in WSL. You need herdr 0.9.1 or newer (herdr.dev/docs/install), Node.js 20 or newer and git on that computer.
 
   1. In a terminal: herdr plugin install ecko95/herdr-bar/bridge
-  2. Show the pairing details: herdr plugin action invoke ecko95.herdr-bar.pair
+  2. Start the bridge and show the pairing details: herdr plugin action invoke ecko95.herdr-bar.pair
   3. On the bar's web page, open Apps, then Herdr Bar, and paste Computer and Token.
+
+  Firewall, emulator and WSL notes for each kind of computer are in the README.
 
   ## Controls
 
@@ -26,7 +28,7 @@ description: |-
   - **Start** or **wheel press**: opens an agent; on an alert, opens the agent that needs you.
   - **Back**: goes up a level; from the counters, closes the app.
 
-  The back screen shows every agent as a coloured dot by machine, and the blocked agent's last screen lines. Alerts arrive while the app is open.
+  The back screen shows every agent as its status icon by machine, and the blocked agent's last screen lines. Alerts arrive while the app is open; the chime can be turned off in the settings.
 
   More, including the open feed other displays can use: [github.com/ecko95/herdr-bar](https://github.com/ecko95/herdr-bar)
 
