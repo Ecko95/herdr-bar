@@ -45,7 +45,8 @@ const TICK_MS = 1000;
 const LED_REPEAT_MS = 5000;
 /** How often the open agent's (or the blocked agent's) screen lines are read. */
 const SCREEN_MS = 2000;
-const SCREEN_LINES = 4;
+/** Six: a question with its command or header and its choices; the back screen shows the last four. */
+const SCREEN_LINES = 6;
 /** The bridge's clock comes in whole seconds; a smaller change of the offset is that rounding. */
 const OFFSET_SLACK = 2;
 /** The firmware's own reminder chime, played once per new alert; `shared/<file>` is the API's stock sound form. */
@@ -212,7 +213,9 @@ function main(): void {
       const a = findAgent(cursorKey);
       if (a) {
         const lines = linesFor(a);
-        return { elements: [...detailScreen(a, state, lines ? (lines[lines.length - 1] ?? "") : null, offset), ...back], led: null };
+        // A question reads whole (its last line is only the last choice); otherwise the latest line says enough.
+        const line = lines === null ? null : a.status === "blocked" ? lines.join(" | ") : (lines[lines.length - 1] ?? "");
+        return { elements: [...detailScreen(a, state, line, offset), ...back], led: null };
       }
       // The agent left while it was open.
       level = "list";

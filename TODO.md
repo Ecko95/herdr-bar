@@ -3,7 +3,8 @@
 ## Status (2026-11-29)
 
 v1 bridge and bar app are built on `claude/beautiful-ride-lbnmx8`. A multi-agent review found 10 important issues to
-fix now (all fixed, then re-reviewed: 9 more found and fixed); the Detail and back-screen output issue is still open.
+fix now (all fixed, then re-reviewed: 9 more found and fixed). Detail and back screen now show what the agent wrote,
+not its frame (input box, status lines, hints, Claude Code mod bands).
 Install now covers herdr on macOS, Linux, Windows and WSL. Contest PR freeze: Mon Dec 7,
 23:59 UTC. Planned PR date: Thu Dec 3.
 
@@ -28,7 +29,6 @@ Install now covers herdr on macOS, Linux, Windows and WSL. Contest PR freeze: Mo
 
 ## Pending: smaller review findings, not fixed yet
 
-- Detail view and back screen show the agent's status bar, not its output (cut at the input-box border).
 - Only one agent's screen is read at a time; Detail of another agent hides the blocked agent's lines on the back.
 - `v` restarts at small numbers on every bridge start.
 - WSL1 and bridged networking are treated as NAT by `pair`.
@@ -46,3 +46,5 @@ Install now covers herdr on macOS, Linux, Windows and WSL. Contest PR freeze: Mo
 - herdr sets `HERDR_BIN_PATH` in every pane: use `HERDR_BAR_HERDR` to point the bridge at the fake herdr.
 - herdr's `revision` does not move on status changes; `state_change_seq` does.
 - The back display is greyscale; the firmware plays stock sounds from `apps_assets/shared/sounds/`.
+- Frame stripping (`agentText` in `bridge/src/normalize.mjs`) is per-layout heuristics; `bridge/tests/agent-text.test.mjs`
+  holds a screen for each case. A new agent layout that leaks frame gets a screen there first.

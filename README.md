@@ -124,7 +124,7 @@ For the emulator on this PC, in PowerShell:
 | --- | --- | --- |
 | Herd | Four counters (blocked, working, done, idle) and the agent that matters most. Blocked pulses amber | Default |
 | List | Two agents per page: icon, name, machine or workspace, time in state | Turn the wheel |
-| Detail | Name and machine, and the agent's last screen line scrolling | Start on a row |
+| Detail | Name and machine, and the agent's last line scrolling (a blocked agent's whole question) | Start on a row |
 | Alert | "reviewer needs you" with the machine, amber light blinking, one chime | An agent becomes blocked |
 | Setup | "Needs setup", with the steps on the back | No computer or token set |
 | Offline | "No bridge" and the address | Three failed polls |
@@ -231,7 +231,7 @@ client outside your local network gets `403`.
 | Endpoint | Answer |
 | --- | --- |
 | `GET /v1/state?v=<n>&wait=<s>` | The whole state. With `v` equal to the current version, `{"api":1,"v":n,"now":…,"unchanged":true}`. With `wait` (up to 25 s), holds the answer until something changes |
-| `GET /v1/agent/<machine>/<pane>/screen?lines=<1-6>` | The agent's last lines of text, ASCII-only, secrets masked. `504` when herdr takes longer than 4 s; ask again |
+| `GET /v1/agent/<machine>/<pane>/screen?lines=<1-6>` | The last lines of what the agent wrote, without its input box, status lines, key hints or bands; for a question, the question and its choices. ASCII-only, secrets masked. `504` when herdr takes longer than 4 s; ask again |
 | `POST /v1/agent/<machine>/<pane>/action` | Body `{"action":"focus"\|"approve"\|"deny","revision":<n>,"seq":<n>}`. Off unless `HERDR_BAR_ACTIONS=1`. `409` when the agent's `revision` or `seq` changed since. `approve`/`deny` answer `501` until per-agent key maps ship |
 | `GET /v1/health` | `{"api":1,"bridge":"1.0.0","pid":4242,"herdr":"0.9.5","actions":false,"machines":[…]}` |
 

@@ -210,10 +210,135 @@ export function asciiLine(line) {
     .trim();
 }
 
-/** The last `max` lines of an agent's screen that carry text, cleaned and masked for the bar. */
-export function screenLines(text, max) {
-  const lines = String(text)
-    .split(/\r?\n/)
+/** How far up from the bottom a question, the pi-style editor or Claude's task list can reach. */
+const FRAME_LINES = 14;
+/**
+ * The input line an agent waits at, at column 0: Claude's `❯`, Codex's `›` or `»` (a spinner may stand in for the
+ * space after it); or the left edge of an input box: `│ >` (old Claude, Gemini), `│ →` (Cursor), `┃` (opencode).
+ */
+const INPUT_LINE = /^(?:[❯›»>](?:[\s⠀-⣿]|$)|\s*│\s*(?:[❯>]|→)(?:\s|$)|\s*┃)/;
+/** More rows of the same input box. */
+const BOX_ROW = /^\s*[│┃]/;
+/** The selected choice of a question: `❯ 1. Yes`, `› 2. No`, `● 1. Allow once`, `❯ Accept`. */
+const MARKED_CHOICE = /^\s*(?:│\s*)?[❯›»>●]\s*(?:\d+[.)]|(?:yes|no|accept|decline|allow|deny)\b)/i;
+/** Any choice row, marked or not: `  2. Yes, and don't ask again`. */
+const CHOICE = /^\s*(?:│\s*)?(?:[❯›»>●]\s*)?(?:\d+[.)]\s|(?:yes|no|accept|decline|allow|deny)\b)/i;
+/** The footer of a question; below an input line, it means the input line was a past prompt. */
+const CONFIRM_HINT = /esc to cancel|enter to (?:confirm|select|submit)|press enter to (?:confirm|continue)/i;
+/** Key hints, footers and overlays: frame, not what the agent said. */
+const HINT =
+  /esc to (?:cancel|interrupt|close|skip)|enter to (?:confirm|select|submit|continue)|enter continue|esc skip|to navigate|shift\+tab to cycle|\? for shortcuts|ctrl\+o to (?:toggle|expand)|q to quit/i;
+/** Claude's feedback survey over its input box; its header carries a `●` like real text. */
+const SURVEY = /how is claude doing this session\?|^\s*1: bad\b.*0: dismiss/i;
+/** What an agent writes starts with a marker (Claude `●`, Codex `•`, tool results `⎿`); a hint never does. */
+const TEXT_MARKER = /^\s*[●⏺•⎿└]/;
+/** The "Jump to bottom" pill Claude lays over a text row, wherever in the row it lands. */
+const JUMP_PILL = /\s*Jump to bottom \(ctrl\+End\)\s*↓?\s*/g;
+/** Claude's status glyphs at column 0 (spinner, "Crunched for 2m", "Waiting for 2 agents to finish"). */
+const CLAUDE_STATUS = /^[*·✢✳✶✻✽]\s+\S/;
+/** Claude indents all it says under a marker; a column-0 line without one is a band (a mod) or a banner. */
+const CLAUDE_TEXT = /^(?:[●⏺❯>⎿│╭╰]|\s)/;
+/** A band drawn like a status line: a gauge, or columns (two gaps of 2+ spaces). */
+const BAND_SHAPE = /[▰▱]|\S {2,}\S.* {2,}\S/;
+/** Codex's status rows over its composer: "Worked for 2m 10s • 09:41", "Working (12s)", queued inputs, terminals. */
+const CODEX_STATUS = /^\s*(?:•\s*)?(?:Worked for\b|Working \(\d|Queued follow-up inputs)|\d+ background terminals? running/i;
+/** Bands over the input box take at most this many rows. */
+const BAND_LINES = 4;
+
+/** A horizontal rule: mostly `─`. Claude draws one above and below its input box, and may label the top one. */
+export function isRule(line) {
+  const box = (line.match(/[─━═]/g) ?? []).length;
+  return box >= 10 && box >= 0.5 * line.replace(/\s/g, "").length;
+}
+
+function isHint(line) {
+  return HINT.test(line) && !CHOICE.test(line) && !TEXT_MARKER.test(line);
+}
+
+const lastIndex = (lines, from, test) => {
+  for (let i = lines.length - 1; i >= from; i--) if (test(lines[i])) return i;
+  return -1;
+};
+
+/**
+ * Drops what sits between an agent's text and its input box: status rows and everything under them, then up to
+ * BAND_LINES bands. For Claude a band starts at column 0 (its own text is indented under a marker); Codex's status
+ * rows are known by their words. Other agents' bands are left alone rather than guessed at.
+ */
+function dropBands(lines, agent) {
+  const from = Math.max(0, lines.length - 2 * BAND_LINES);
+  const status = agent === "claude" ? CLAUDE_STATUS : agent === "codex" ? CODEX_STATUS : null;
+  const message = agent === "claude" ? /^[●⏺❯]/ : /^\s*•/;
+  const at = status ? lastIndex(lines, from, (l) => status.test(l)) : -1;
+  // A status row with a message under it closed an earlier turn: only the row itself goes, not the newer text.
+  const live = at >= 0 && !lines.slice(at + 1).some((l) => message.test(l));
+  let out = (live ? lines.slice(0, at) : lines).filter((l) => !(status && status.test(l)));
+  if (agent !== "claude") return out;
+  let kept = out.length;
+  for (let i = out.length - 1, seen = 0; i >= 0 && seen < BAND_LINES; i--) {
+    const line = out[i];
+    if (line.trim() === "") continue;
+    seen++;
+    const columnZero = !/^\s/.test(line);
+    if (columnZero && (!CLAUDE_TEXT.test(line) || (/^[●⏺]/.test(line) && BAND_SHAPE.test(line)))) kept = i;
+    else break;
+  }
+  return out.slice(0, kept);
+}
+
+/** A box closed right above the input box (Claude's welcome banner, Codex's session header) is frame. */
+function dropTrailingBox(lines) {
+  let end = lines.length - 1;
+  while (end >= 0 && lines[end].trim() === "") end--;
+  if (end < 0 || !/^\s*╰/.test(lines[end])) return lines;
+  const top = lastIndex(lines.slice(0, end), Math.max(0, end - 20), (l) => /^\s*╭/.test(l));
+  return top >= 0 ? lines.slice(0, top) : lines;
+}
+
+/**
+ * What the agent said, without its frame. A question (the agent is blocked, or a choice is on screen while the feed
+ * still says otherwise) ends at its last choice: the footer, loaders and task lists under it go. Otherwise the agent
+ * waits at an input line near the bottom: the text above it (and above the rule on top of it), less the status rows,
+ * bands and banners right over it, is what it said. `agent` is the kind herdr detected (`claude`, `codex`, …).
+ */
+export function agentText(text, { status = "", agent = "" } = {}) {
+  let lines = String(text).split(/\r?\n/);
+  const from = Math.max(0, lines.length - FRAME_LINES);
+  const lastChoice = lastIndex(lines, from, (l) => CHOICE.test(l));
+  const question = lastChoice >= 0 && (status === "blocked" || lines.slice(from).some((l) => MARKED_CHOICE.test(l) || CONFIRM_HINT.test(l)));
+  if (question) {
+    lines = lines.slice(0, lastChoice + 1);
+  } else {
+    // Bottom-up, the first input line with no question under it; a past prompt higher up never qualifies.
+    let input = -1;
+    for (let i = lines.length - 1; i >= 0 && input < 0; i--) {
+      if (!INPUT_LINE.test(lines[i]) || MARKED_CHOICE.test(lines[i])) continue;
+      if (lines.slice(i + 1).some((l) => MARKED_CHOICE.test(l) || CONFIRM_HINT.test(l))) continue;
+      input = i;
+    }
+    if (input >= 0) {
+      while (input > 0 && BOX_ROW.test(lines[input]) && BOX_ROW.test(lines[input - 1])) input--;
+    } else {
+      // No input line: an editor between two rules near the bottom (pi) starts at the upper one.
+      const lower = lastIndex(lines, from, isRule);
+      const upper = lower > 0 ? lastIndex(lines.slice(0, lower), Math.max(from, lower - 7), isRule) : -1;
+      if (upper >= 0) input = upper + 1;
+    }
+    if (input >= 0) {
+      let above = input - 1;
+      while (above >= 0 && lines[above].trim() === "") above--;
+      lines = dropTrailingBox(dropBands(lines.slice(0, above >= 0 && isRule(lines[above]) ? above : input), agent));
+    }
+  }
+  return lines.map((l) => l.replace(JUMP_PILL, " ")).filter((l) => !isRule(l) && !isHint(l) && !SURVEY.test(l));
+}
+
+/**
+ * The last `max` lines of what an agent said that carry text, cleaned and masked for the bar. `status` is the feed's
+ * status, so a blocked agent keeps its question; `agent` its kind.
+ */
+export function screenLines(text, max, { status = "", agent = "" } = {}) {
+  const lines = agentText(text, { status, agent })
     .map((l) => maskSecrets(asciiLine(l)))
     .filter((l) => l !== "");
   return lines.slice(-max);

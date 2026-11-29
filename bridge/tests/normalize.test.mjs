@@ -109,6 +109,49 @@ test("screen lines are ASCII, masked and non-empty", () => {
   assert.match(all, /--token=\*\*\*\*/);
 });
 
+test("screen lines are what the agent said, not its input box, status lines or hints", () => {
+  const read = (name, kind) => screenLines(fixture(`agent-read.${name}.txt`), 6, kind);
+  assert.deepEqual(read("claude-done", { status: "done", agent: "claude" }), [
+    "The migration finished: 1,204 rows moved, 0 errors.",
+    "Next I would add the index on events.created_at (2 lines",
+    "in schema.sql) and rerun the slow query to compare.",
+    "Done. The report is in docs/migration.md.",
+  ]);
+  assert.deepEqual(read("claude-working", { status: "working", agent: "claude" }), ["Running the test suite now."], "the spinner is frame too");
+  assert.deepEqual(read("codex-done", { status: "done", agent: "codex" }), ["Updated the parser and added two tests. All 48 tests pass."]);
+});
+
+test("a blocked agent keeps its question and choices, without hints or the task list", () => {
+  const claude = screenLines(fixture("agent-read.claude-blocked.txt"), 4, { status: "blocked", agent: "claude" });
+  assert.deepEqual(claude, [
+    "Do you want to proceed?",
+    "1. Yes",
+    "2. Yes, and don't ask again for npm publish commands in /home/dev/api",
+    "3. No, and tell Claude what to do differently (esc)",
+  ]);
+  const codex = screenLines(fixture("agent-read.codex-approval.txt"), 4, { status: "blocked", agent: "codex" });
+  assert.deepEqual(codex, ["$ npm publish --access public", "1. Yes, proceed (y)", "2. Yes, and don't ask again for this command (a)", "3. No, and tell Codex what to do differently (esc)"]);
+});
+
+test("bands over Claude's input box are dropped: mods, gauges, the spinner", () => {
+  const rule = "─".repeat(50);
+  const screen = [
+    "● The fix is in src/app.ts; all tests pass.",
+    "✢ Kneading… (4m 20s · ↓ 22.4k tokens · thought for 11s)",
+    "● full  $59.01  last $19.50  27m 1s  0% reuse",
+    "Jev observe no API key: set the plugin option",
+    "◷ cache 59:46 left  ·  ctx 424k/1M 42% ▰▰▰▰▱▱▱▱",
+    "",
+    rule,
+    "❯ ",
+    rule,
+    "  Model: Opus 5.5 | Context: 46%",
+  ].join("\n");
+  assert.deepEqual(screenLines(screen, 4, { status: "working", agent: "claude" }), ["The fix is in src/app.ts; all tests pass."]);
+  const idle = screen.replace(/✢[^\n]*\n/, "");
+  assert.deepEqual(screenLines(idle, 4, { status: "done", agent: "claude" }), ["The fix is in src/app.ts; all tests pass."], "no spinner: bands go by shape");
+});
+
 test("maskSecrets catches common token shapes", () => {
   assert.equal(maskSecrets("key ghp_abcdefghijklmnopqrstuvwxyz0123"), "key ****");
   assert.equal(maskSecrets("Authorization: Bearer abc.def.ghi"), "Authorization: Bearer ****");

@@ -1,0 +1,20 @@
+❯ publish the package
+● I'll publish it to npm now.
+
+────────────────────────────────────────────────────────────
+ Bash command
+
+   npm publish --access public
+   Publish the package to npm
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for npm publish commands in /home/dev/api
+   3. No, and tell Claude what to do differently (esc)
+
+ Esc to cancel · Tab to amend · ctrl+e to explain
+
+──────────────────────────────────────────── api-migration ─
+  3 tasks (1 done, 2 open)
+  ◻ publish the package
+  ◻ tag the release

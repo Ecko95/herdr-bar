@@ -22,14 +22,19 @@ export const ACTIONS = ["approve", "deny", "focus"];
 export function createBridgeServer({ feed, client, token, allowList = [], actionsEnabled = false, herdrVersion = () => null, version = "0", log = () => {} }) {
   const screens = new Map(); // key → { at, promise }
 
-  /** The agent's last MAX_SCREEN_LINES lines with text; empty rows are skipped, so more rows are read. */
+  /**
+   * The agent's last MAX_SCREEN_LINES lines of what it said. Its frame (input box, status lines, hints: up to about
+   * 10 rows) and empty rows are dropped, so four times as many rows are read.
+   */
   async function readScreen(agent) {
     const cached = screens.get(agent.key);
-    // A read still running is shared, however old; a finished one is reused for SCREEN_CACHE_MS.
-    if (cached && (!cached.done || Date.now() - cached.at < SCREEN_CACHE_MS)) return cached.promise;
+    // A read still running is shared, however old; a finished one is reused for SCREEN_CACHE_MS. A new status reads
+    // again: the frame is cut differently for a question.
+    if (cached && cached.status === agent.status && (!cached.done || Date.now() - cached.at < SCREEN_CACHE_MS)) return cached.promise;
     const machine = agent.machine === "local" ? null : agent.machine;
-    const entry = { at: Date.now(), done: false, promise: null };
-    entry.promise = client.agentRead(machine, agent.pane, MAX_SCREEN_LINES * 3).then((text) => screenLines(text, MAX_SCREEN_LINES));
+    const entry = { at: Date.now(), status: agent.status, done: false, promise: null };
+    const kind = { status: agent.status, agent: agent.agent };
+    entry.promise = client.agentRead(machine, agent.pane, MAX_SCREEN_LINES * 4).then((text) => screenLines(text, MAX_SCREEN_LINES, kind));
     entry.promise.then(
       () => Object.assign(entry, { done: true, at: Date.now() }),
       () => screens.delete(agent.key),

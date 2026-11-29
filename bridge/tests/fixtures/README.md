@@ -13,4 +13,5 @@ herdr machine list --json > machine-list.json
 herdr api schema --json > api-schema.json
 ```
 
-The secrets in `agent-read.codex-blocked.txt` are fake; they are there to test masking.
+The `agent-read.*.txt` screens follow real Claude Code and Codex layouts (input box, status lines, questions) with
+made-up text. The secrets in `agent-read.codex-blocked.txt` are fake; they are there to test masking.
