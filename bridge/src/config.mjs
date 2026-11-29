@@ -3,11 +3,11 @@
 // The state directory is the bridge's own, not herdr's per-plugin one, so the plugin, the npx fallback and a
 // `pair` run from any terminal all find the same token.
 
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, networkInterfaces, platform } from "node:os";
 import { join } from "node:path";
-import { isLanAddress } from "./security.mjs";
-import { newToken } from "./security.mjs";
+import { isLanAddress, newToken } from "./security.mjs";
 
 export const DEFAULT_PORT = 8791;
 
@@ -57,6 +57,34 @@ export function settings(env = process.env) {
       .map((s) => s.trim())
       .filter(Boolean),
   };
+}
+
+/**
+ * Whether the bridge runs inside WSL, and in which networking mode. In WSL's default NAT mode the bridge's own
+ * addresses are internal to the WSL VM: Windows reaches it through localhost forwarding (127.0.0.1), but a BUSY Bar
+ * on the network cannot reach it at all. Mirrored mode shares Windows' addresses.
+ *
+ * Pure apart from its defaults, so tests pass `osrelease` and `mode`.
+ */
+export function wslInfo({ env = process.env, osrelease = readOsRelease(), mode = readWslMode } = {}) {
+  const wsl = Boolean(env.WSL_DISTRO_NAME) || /microsoft/i.test(osrelease);
+  if (!wsl) return { wsl: false, mode: null };
+  const m = String((typeof mode === "function" ? mode() : mode) ?? "").trim().toLowerCase();
+  return { wsl: true, mode: m === "nat" || m === "mirrored" ? m : null };
+}
+
+function readOsRelease() {
+  try {
+    return readFileSync("/proc/sys/kernel/osrelease", "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** `wslinfo --networking-mode` (WSL 2.0+) prints `nat`, `mirrored`, …; older WSL has no wslinfo and that is fine. */
+function readWslMode() {
+  const r = spawnSync("wslinfo", ["--networking-mode"], { encoding: "utf8", timeout: 2000 });
+  return r.status === 0 ? r.stdout : null;
 }
 
 /**

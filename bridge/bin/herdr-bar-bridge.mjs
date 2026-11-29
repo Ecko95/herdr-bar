@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { Feed } from "../src/feed.mjs";
 import { cliClient, herdrBin } from "../src/herdr.mjs";
 import { createBridgeServer } from "../src/server.mjs";
-import { ensureDir, lanAddresses, loadToken, paths, settings } from "../src/config.mjs";
+import { ensureDir, lanAddresses, loadToken, paths, settings, wslInfo } from "../src/config.mjs";
 
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 /** With --exit-with-herdr, the bridge leaves once Local herdr has been unreachable this long. */
@@ -165,10 +165,22 @@ async function pair() {
   const token = loadToken(process.env, { rotate: flags.has("--rotate") });
   const port = running()?.port ?? settings().port;
   const hosts = lanAddresses().map((a) => `${a.address}:${port}`);
+  const wsl = wslInfo();
   console.log("Herdr Bar pairing\n");
   console.log("On the bar's web page, open Apps > Herdr Bar and paste:\n");
-  console.log(`  Computer  ${hosts.length > 0 ? hosts.join(",") : `<this computer's LAN address>:${port}`}`);
-  console.log(`  Token     ${token}\n`);
+  if (wsl.wsl && wsl.mode !== "mirrored") {
+    // NAT (WSL's default): the addresses above are inside the WSL VM. Windows reaches them on its loopback.
+    console.log(`  Computer  127.0.0.1:${port}        (BUSY Bar Emulator on this Windows PC)`);
+    console.log(`  Token     ${token}\n`);
+    console.log(`The bridge runs in WSL${wsl.mode ? ` (${wsl.mode} networking)` : ""}. The emulator reaches it after:`);
+    console.log(`  busy-emulator allow-local ${port}\n`);
+    console.log("A real BUSY Bar cannot reach WSL's NAT network. Switch WSL to mirrored networking, or forward the");
+    console.log("port from Windows; see \"Herdr in WSL\" in github.com/ecko95/herdr-bar.\n");
+  } else {
+    console.log(`  Computer  ${hosts.length > 0 ? hosts.join(",") : `<this computer's LAN address>:${port}`}`);
+    console.log(`  Token     ${token}\n`);
+    if (wsl.wsl) console.log(`The bridge runs in WSL with mirrored networking. For the emulator on this PC, use 127.0.0.1:${port} after: busy-emulator allow-local ${port}\n`);
+  }
   if (flags.has("--rotate")) console.log("A new token was made. Restart the bridge so it takes effect: herdr-bar-bridge stop && herdr-bar-bridge start\n");
   if (!running()) console.log("The bridge is not running yet: herdr-bar-bridge start\n");
   if (flags.has("--wait")) {

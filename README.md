@@ -80,6 +80,51 @@ idle agents.
 
 The bar runs one app at a time, so alerts arrive only while Herdr Bar is open.
 
+## Herdr in WSL
+
+Install Node.js and the plugin inside WSL, next to herdr. `pair` notices WSL and prints the address to use.
+
+**The BUSY Bar Emulator on the same Windows PC** works with WSL's default NAT networking: Windows forwards its
+loopback to WSL. In a Windows terminal, allow the bridge's port:
+
+```bash
+busy-emulator allow-local 8791
+```
+
+Then set **Computer** to `127.0.0.1:8791`. Don't use WSL's own `172.x` address: it changes every time WSL restarts.
+
+**A real BUSY Bar** cannot reach WSL's NAT network, so the bridge has to be reachable on your LAN. Mirrored
+networking (Windows 11 22H2 or newer) is the simpler way. In `%UserProfile%\.wslconfig`:
+
+```ini
+[wsl2]
+networkingMode=mirrored
+```
+
+Restart WSL, then let the bar in through the Hyper-V firewall, in PowerShell as administrator:
+
+```bash
+wsl --shutdown
+```
+
+```powershell
+New-NetFirewallHyperVRule -Name herdr-bar -DisplayName "Herdr Bar bridge" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8791
+```
+
+`pair` then lists Windows' own network address for the bar, and `127.0.0.1:8791` still works for the emulator.
+
+Without mirrored networking, forward the port from Windows, in PowerShell as administrator:
+
+```powershell
+$wslIp = (wsl hostname -I).Trim().Split()[0]
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=8791 connectaddress=$wslIp connectport=8791
+New-NetFirewallRule -DisplayName "Herdr Bar bridge" -Direction Inbound -Protocol TCP -LocalPort 8791 -Action Allow
+```
+
+Put Windows' LAN address in **Computer**. WSL's address changes when it restarts, so you have to redo the forward each
+time. Also, the bridge then sees every client as coming from Windows, so `HERDR_BAR_ALLOW` cannot tell the bar
+from other devices.
+
 ## Bridge
 
 ```
