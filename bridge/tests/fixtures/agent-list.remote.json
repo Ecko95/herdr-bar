@@ -1,0 +1,3 @@
+{"id":"cli:agent:list","result":{"type":"agent_list","agents":[
+{"terminal_id":"t9","agent":"claude","agent_status":"blocked","workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":false,"revision":700}
+]}}

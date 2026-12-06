@@ -1,0 +1,23 @@
+{
+  "name": "herdr-bar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Every coding agent in your herdr session on a BUSY Bar. This root package only exposes the bridge for `npx github:ecko95/herdr-bar`.",
+  "type": "module",
+  "bin": {
+    "herdr-bar-bridge": "bridge/bin/herdr-bar-bridge.mjs"
+  },
+  "files": [
+    "bridge/bin",
+    "bridge/src",
+    "bridge/package.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ecko95/herdr-bar.git"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "format_version": 1,
+  "id": "io.github.ecko95.herdr_bar",
+  "name": "Herdr Bar",
+  "version": "1.0.0",
+  "api_version": "27.15.0",
+  "description": "Every coding agent in your herdr session, on every machine, with an alert the moment one is blocked.",
+  "author": "ecko95"
+}

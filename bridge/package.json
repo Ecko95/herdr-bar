@@ -1,0 +1,28 @@
+{
+  "name": "herdr-bar-bridge",
+  "version": "1.0.0",
+  "description": "Serves herdr's agent status as a small HTTP feed for a BUSY Bar (or any other display) on your LAN.",
+  "type": "module",
+  "bin": {
+    "herdr-bar-bridge": "bin/herdr-bar-bridge.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "herdr-plugin.toml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "start": "node bin/herdr-bar-bridge.mjs serve"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ecko95/herdr-bar.git",
+    "directory": "bridge"
+  }
+}

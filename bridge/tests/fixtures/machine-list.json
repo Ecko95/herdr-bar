@@ -1,0 +1,4 @@
+[
+  {"id":"m_7f3a","label":"build-box","target":"dev@build-box","session":"default","enabled":true,"selected":false},
+  {"id":"m_disabled","label":"old-laptop","target":"me@old","session":"default","enabled":false,"selected":false}
+]
