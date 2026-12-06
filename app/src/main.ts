@@ -252,8 +252,28 @@ function main(): void {
     state = next;
     pruneAcknowledged(next, acknowledged);
     if (alert && !next.agents.some((a) => a.status === "blocked" && alertId(a) === alertId(alert!))) alert = null;
-    if (!alert) alert = nextAlert(next, acknowledged);
+    if (!alert) checkAlert();
     else alert = next.agents.find((a) => a.key === alert!.key) ?? alert;
+  }
+
+  /** Starts an alert once an agent has been blocked past the grace period; the ticker calls it every second. */
+  function checkAlert(): void {
+    if (!alert && state) alert = nextAlert(state, acknowledged, Date.now() / 1000 + offset);
+  }
+
+  /** Brings the agent's pane to the front in herdr on the computer. Best effort: the bar has nothing to show for it. */
+  function focus(a: Agent): void {
+    const path = `${encodeURIComponent(a.machine)}/${encodeURIComponent(a.pane)}`;
+    fetch(`${base()}/v1/agent/${path}/action`, {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "focus" }),
+    })
+      .then(async (response) => {
+        const text = await response.text().catch(() => "");
+        if (!response.ok) report(`focus ${a.key}: HTTP ${response.status} ${text.slice(0, 80)}`);
+      })
+      .catch(report);
   }
 
   /**
@@ -374,8 +394,9 @@ function main(): void {
     let changed = true;
 
     if (alert) {
-      // Any press acknowledges; Start opens the agent that needs you.
+      // Any press acknowledges; Start brings the agent up on the computer and opens it here.
       if (enter) {
+        focus(alert);
         cursorKey = alert.key;
         level = "detail";
         acknowledge();
@@ -395,7 +416,8 @@ function main(): void {
     } else if (level === "list") {
       const list = visible();
       if (wheel !== 0 && list.length > 0) {
-        const next = Math.min(list.length - 1, Math.max(0, cursorIndex(list) + wheel));
+        // Counterclockwise (delta -1) is the wheel's "down", so it moves down the list.
+        const next = Math.min(list.length - 1, Math.max(0, cursorIndex(list) - wheel));
         cursorKey = list[next]!.key;
       } else if (enter && list.length > 0) {
         cursorIndex(list);
@@ -403,14 +425,17 @@ function main(): void {
       } else if (back) level = "herd";
       else changed = false;
     } else if (level === "detail") {
+      const a = enter ? findAgent(cursorKey) : null;
+      if (a) focus(a);
       if (back) level = "list";
-      else changed = false;
+      changed = back;
     }
     if (changed) void render();
   });
 
   const ticker = setInterval(() => {
     tick += 1;
+    checkAlert();
     void render();
   }, TICK_MS);
 

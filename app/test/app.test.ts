@@ -8,6 +8,7 @@ import {
   ascii,
   isState,
   isUnchanged,
+  ALERT_GRACE_S,
   nextAlert,
   parseHosts,
   place,
@@ -134,6 +135,22 @@ test("alerts: one per blocked spell, newest first, forgotten when it ends", () =
   assert.equal(nextAlert(again, seen)?.key, "b");
 });
 
+test("an agent blocked for less than the grace period does not alert yet", () => {
+  const state = stateOf([agent({ key: "a", status: "blocked", since: 1000 })]);
+  assert.equal(nextAlert(state, new Set(), 1000 + ALERT_GRACE_S - 1), null);
+  assert.equal(nextAlert(state, new Set(), 1000 + ALERT_GRACE_S)?.key, "a");
+  assert.equal(nextAlert(state)?.key, "a", "without a clock, as the summary asks, it counts at once");
+});
+
+test("Start on an alert focuses that agent on the computer", async (t) => {
+  const blocked = agent({ key: "local/w1:p2", pane: "w1:p2", name: "reviewer", status: "blocked" });
+  const app = await startApp(t, stateOf([blocked]));
+  assert.equal(app.elements.get("a_title")?.text, "reviewer needs you");
+  app.press("start");
+  await settle();
+  assert.deepEqual(app.actions, [{ path: "/v1/agent/local/w1%3Ap2/action", body: { action: "focus" } }]);
+});
+
 test("the back follows the active alert, then the newest blocked agent", () => {
   const older = agent({ key: "codex", status: "blocked", since: 10 });
   const newer = agent({ key: "claude", status: "blocked", since: 20 });
@@ -174,6 +191,7 @@ async function startApp(t: TestContext, initial: State) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const elements = new Map<string, Element>();
   const reads: { pane: string; finish: (line: string) => void }[] = [];
+  const actions: { path: string; body: unknown }[] = [];
   let stateReply = Promise.withResolvers<Response>();
   let input!: (event: BusyInputEvent) => void;
   Object.assign(globalThis, {
@@ -197,6 +215,10 @@ async function startApp(t: TestContext, initial: State) {
       return new Response("");
     }
     if (path === "/v1/state") return stateReply.promise;
+    if (path.endsWith("/action")) {
+      actions.push({ path, body: JSON.parse(String(init?.body)) });
+      return Response.json({ ok: true });
+    }
     const match = /^\/v1\/agent\/[^/]+\/([^/]+)\/screen$/.exec(path);
     assert.ok(match, `unexpected request: ${path}`);
     const reply = Promise.withResolvers<Response>();
@@ -217,9 +239,9 @@ async function startApp(t: TestContext, initial: State) {
   await settle();
   await publish(initial);
   return {
-    elements, reads, publish, tickScreens,
+    elements, reads, actions, publish, tickScreens,
     press: (key: "start" | "back") => input({ key, action: "short" }),
-    next: () => input({ key: "encoder", action: "clockwise", delta: 1 }),
+    next: () => input({ key: "encoder", action: "counterclockwise", delta: -1 }),
   };
 }
 

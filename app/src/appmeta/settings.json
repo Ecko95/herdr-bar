@@ -26,7 +26,7 @@
     "sound": {
       "type": "boolean",
       "label": "Alert sound",
-      "description": "Chime once when an agent becomes blocked. The light blinks either way.",
+      "description": "Chime once when an agent has been blocked for 20 s. The light blinks either way.",
       "default": true
     },
     "install": {

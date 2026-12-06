@@ -10,7 +10,7 @@ Install now covers herdr on macOS, Linux, Windows and WSL. Contest PR freeze: Mo
 
 ## Done
 
-- Bridge v1: `/v1/state`, `/v1/agent/…/screen`, `/v1/agent/…/action` (focus only), `/v1/health`; token, LAN-only.
+- Bridge v1: `/v1/state`, `/v1/agent/…/screen`, `/v1/agent/…/action` (focus, no opt-in needed), `/v1/health`; token, LAN-only.
 - Bar app v1: Herd, List, Detail, Alert (LED + chime), Setup, Offline; back screen; settings.
 - WSL detection in `pair`.
 - Review fixes: `pair` starts the bridge; alert sound + setting; greyscale-safe back icons; distinct agent names;

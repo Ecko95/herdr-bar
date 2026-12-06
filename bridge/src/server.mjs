@@ -100,7 +100,6 @@ export function createBridgeServer({ feed, client, token, allowList = [], action
       }
 
       if (agentRoute[3] === "action" && req.method === "POST") {
-        if (!actionsEnabled) return send(res, 403, { error: "actions_disabled", message: "start the bridge with HERDR_BAR_ACTIONS=1 to allow actions" });
         let body;
         try {
           body = JSON.parse(await readBody(req));
@@ -109,11 +108,7 @@ export function createBridgeServer({ feed, client, token, allowList = [], action
         }
         const action = body?.action;
         if (!ACTIONS.includes(action)) return send(res, 400, { error: "bad_action", message: `action must be one of ${ACTIONS.join(", ")}` });
-        // Pin the agent: a press made for one screen must never land on another prompt. herdr's `revision` follows
-        // the pane's title and metadata but not its status; `seq` (state_change_seq) moves on every status change.
-        if (body.revision !== agent.revision || body.seq !== agent.state_seq) {
-          return send(res, 409, { error: "stale", message: "the agent changed since the bar looked", revision: agent.revision, seq: agent.state_seq, status: agent.status });
-        }
+        // Focus only changes which pane herdr shows and answers nothing, so it needs neither the opt-in nor a pin.
         if (action === "focus") {
           try {
             await client.agentFocus(agent.machine === "local" ? null : agent.machine, agent.pane);
@@ -122,6 +117,12 @@ export function createBridgeServer({ feed, client, token, allowList = [], action
             log(`focus ${agent.key}: ${err.message}`);
             return send(res, 502, { error: "herdr_failed", message: "herdr could not focus the agent" });
           }
+        }
+        if (!actionsEnabled) return send(res, 403, { error: "actions_disabled", message: "start the bridge with HERDR_BAR_ACTIONS=1 to allow approve and deny" });
+        // Pin the agent: a press made for one screen must never land on another prompt. herdr's `revision` follows
+        // the pane's title and metadata but not its status; `seq` (state_change_seq) moves on every status change.
+        if (body.revision !== agent.revision || body.seq !== agent.state_seq) {
+          return send(res, 409, { error: "stale", message: "the agent changed since the bar looked", revision: agent.revision, seq: agent.state_seq, status: agent.status });
         }
         if (agent.status !== "blocked") return send(res, 409, { error: "not_blocked", message: "the agent is not waiting for an answer", status: agent.status });
         return send(res, 501, { error: "not_implemented", message: "approve and deny need per-agent key maps, coming in a later version; use focus" });

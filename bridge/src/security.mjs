@@ -1,5 +1,5 @@
-// The bridge can read agent screens and, with actions on, focus agents in herdr, so it ships locked down:
-// a random token per install, LAN clients only, read-only unless switched on.
+// The bridge can read agent screens and focus agents in herdr, so it ships locked down: a random token per install,
+// LAN clients only, and approve/deny off unless switched on.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { BlockList, isIP } from "node:net";

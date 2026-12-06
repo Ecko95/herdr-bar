@@ -97,11 +97,21 @@ export function visibleAgents(state: State, showIdle: boolean): Agent[] {
 /** An alert is for one blocked spell of one agent: the same agent blocked again later alerts again. */
 export const alertId = (a: Agent) => `${a.key}@${a.since}`;
 
-/** The newest blocked agent, skipping acknowledgements when supplied. */
-export function nextAlert(state: State, acknowledged?: ReadonlySet<string>): Agent | null {
+/**
+ * Seconds an agent stays blocked before it takes over the screen and chimes: a question answered at the keyboard
+ * right away never interrupts. The counters and the back screen show it at once.
+ */
+export const ALERT_GRACE_S = 20;
+
+/**
+ * The newest blocked agent, skipping acknowledgements when supplied. With `now` (the bridge's clock), only agents
+ * blocked for at least `ALERT_GRACE_S` count.
+ */
+export function nextAlert(state: State, acknowledged?: ReadonlySet<string>, now?: number): Agent | null {
   let pick: Agent | null = null;
   for (const a of state.agents) {
     if (a.status !== "blocked" || acknowledged?.has(alertId(a))) continue;
+    if (now !== undefined && now - a.since < ALERT_GRACE_S) continue;
     if (!pick || a.since > pick.since) pick = a;
   }
   return pick;

@@ -125,7 +125,7 @@ For the emulator on this PC, in PowerShell:
 | Herd | Four counters (blocked, working, done, idle) and the agent that matters most. Blocked pulses amber | Default |
 | List | Two agents per page: icon, name, machine or workspace, time in state | Turn the wheel |
 | Detail | Name and machine, and the agent's last line scrolling (a blocked agent's whole question) | Start on a row |
-| Alert | "reviewer needs you" with the machine, amber light blinking, one chime | An agent becomes blocked |
+| Alert | "reviewer needs you" with the machine, amber light blinking, one chime | An agent has been blocked for 20 s |
 | Setup | "Needs setup", with the steps on the back | No computer or token set |
 | Offline | "No bridge" and the address | Three failed polls |
 
@@ -134,7 +134,9 @@ machine, white when it needs you. While an agent is blocked, it also shows that 
 can read the question from your chair.
 
 **Controls:** the wheel scrolls; Start or a wheel press opens; Back goes up a level, and closes the app from Herd.
-On an alert, Start opens the agent and any other key dismisses it.
+On an alert, Start brings that agent's pane to the front in herdr on your computer and opens it here; any other
+key dismisses it. In Detail, Start brings that agent up the same way. A question you answer within 20 s never
+takes over the bar: the counters and the back screen show it at once, the alert and the chime wait.
 
 **Settings:** Computer (one or more `address:port`, comma-separated, the first that answers wins), Token, Show idle
 agents, and Alert sound.
@@ -221,7 +223,7 @@ again, which replaces a bridge of another version.
 | `HERDR_BAR_PORT` | `8791` | Port to listen on |
 | `HERDR_BAR_BIND` | `0.0.0.0` | Address to listen on |
 | `HERDR_BAR_ALLOW` | (none) | Comma-separated client IPs; when set, only these may connect |
-| `HERDR_BAR_ACTIONS` | off | `1` turns on `POST …/action` |
+| `HERDR_BAR_ACTIONS` | off | `1` turns on `approve` and `deny` (`focus` is always on) |
 | `HERDR_BAR_STATE_DIR` | `~/.local/state/herdr-bar`, `%LOCALAPPDATA%\herdr-bar` | Token, pidfile and log |
 | `HERDR_BAR_HERDR` | `HERDR_BIN_PATH`, else `herdr` | The herdr binary |
 
@@ -235,7 +237,7 @@ client outside your local network gets `403`.
 | --- | --- |
 | `GET /v1/state?v=<n>&wait=<s>` | The whole state. With `v` equal to the current version, `{"api":1,"v":n,"now":…,"unchanged":true}`. With `wait` (up to 25 s), holds the answer until something changes |
 | `GET /v1/agent/<machine>/<pane>/screen?lines=<1-6>` | The last lines of what the agent wrote, without its input box, status lines, key hints or bands; for a question, the question and its choices. ASCII-only, secrets masked. `504` when herdr takes longer than 4 s; ask again |
-| `POST /v1/agent/<machine>/<pane>/action` | Body `{"action":"focus"\|"approve"\|"deny","revision":<n>,"seq":<n>}`. Off unless `HERDR_BAR_ACTIONS=1`. `409` when the agent's `revision` or `seq` changed since. `approve`/`deny` answer `501` until per-agent key maps ship |
+| `POST /v1/agent/<machine>/<pane>/action` | Body `{"action":"focus"\|"approve"\|"deny","revision":<n>,"seq":<n>}`. `focus` always works and needs only `action`. `approve` and `deny` are off unless `HERDR_BAR_ACTIONS=1`, and answer `409` when the agent's `revision` or `seq` changed since. `approve`/`deny` answer `501` until per-agent key maps ship |
 | `GET /v1/health` | `{"api":1,"bridge":"1.0.0","pid":4242,"herdr":"0.9.5","actions":false,"machines":[…]}` |
 
 `/v1/state`:
@@ -259,7 +261,7 @@ client outside your local network gets `403`.
 - `name` is the name the agent was started with, else its terminal title (Claude Code sets it to the task), else
   the folder it runs in, else the agent kind.
 - `revision` is herdr's pane revision (title and metadata); `seq` is herdr's `state_change_seq`, which moves on every
-  status change. An action sends both, and the bridge refuses it when either differs from its latest poll.
+  status change. `approve` and `deny` send both, and the bridge refuses them when either differs from its latest poll.
 - Agents are sorted blocked → done → working → idle, then by `since` (oldest first).
 - `since` is unix seconds on the bridge's clock: when the bridge first saw the agent in this status. Use `now` to
   convert it to your own clock.
@@ -278,11 +280,12 @@ The bridge can read agent screens, so it ships locked down.
 - **LAN only.** The bridge refuses any client outside loopback, private (10/8, 172.16/12, 192.168/16) and link-local
   ranges, and `HERDR_BAR_ALLOW` narrows that to your bar's address. Traffic is plain HTTP on your network: anyone
   on it who sees a request can read the token.
-- **Read-only by default.** Actions are off until `HERDR_BAR_ACTIONS=1`. Only `focus`, `approve` and `deny` exist;
-  the bar can never send free text or arbitrary keys.
-- **Pinned actions.** An action names the pane and the `revision` and `seq` it saw; the bridge refuses it if
-  either changed by its latest poll (every 1.5 s). `approve` and `deny`, when they ship, will check herdr itself
-  right before they press anything.
+- **Read-only by default.** The one exception is `focus`, which only changes which pane herdr shows; `approve` and
+  `deny` are off until `HERDR_BAR_ACTIONS=1`. Only these three exist; the bar can never send free text or arbitrary
+  keys.
+- **Pinned actions.** `approve` and `deny` name the pane and the `revision` and `seq` they saw; the bridge refuses
+  them if either changed by its latest poll (every 1.5 s). When they ship, they will also check herdr itself right
+  before they press anything.
 - **Minimal payload.** Screen lines go out only for the agent the bar asks about, at most 6, with token-shaped
   strings masked: provider keys and tokens, `password=…` and names like `DATABASE_PASSWORD=`, `"api_key":`,
   `JWT_SECRET:` or `--password`, passwords in URLs, bearer tokens, long hex or base64. Every agent's name goes out

@@ -130,24 +130,24 @@ test("a slow screen read answers 504 inside the bar's 5 s, then serves the finis
   }
 });
 
-test("actions are off by default", async () => {
-  const res = await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96 }, base);
+test("approve and deny are off by default; focus is not", async () => {
+  const res = await post("/v1/agent/local/w1:p2/action", { action: "approve", revision: 96, seq: 7 }, base);
   assert.equal(res.status, 403);
   assert.equal((await res.json()).error, "actions_disabled");
+  const focus = await post("/v1/agent/local/w1:p2/action", { action: "focus" }, base);
+  assert.equal(focus.status, 200);
+  assert.ok(client.calls.some(([name, m, pane]) => name === "agentFocus" && m === "local" && pane === "w1:p2"));
 });
 
-test("actions are pinned to the revision and status change the bar saw", async () => {
-  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 95, seq: 7 })).status, 409);
+test("approve and deny are pinned to the revision and status change the bar saw", async () => {
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "approve", revision: 95, seq: 7 })).status, 409);
   // herdr keeps `revision` through a status change; only `seq` shows that the prompt is a different one.
-  const stale = await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96, seq: 6 });
+  const stale = await post("/v1/agent/local/w1:p2/action", { action: "deny", revision: 96, seq: 6 });
   assert.equal(stale.status, 409);
   assert.deepEqual(await stale.json(), { error: "stale", message: "the agent changed since the bar looked", revision: 96, seq: 7, status: "blocked" });
-  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96 })).status, 409, "seq is required");
-  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "focus" })).status, 409);
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "approve", revision: 96 })).status, 409, "seq is required");
+  assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "approve" })).status, 409);
   assert.equal((await post("/v1/agent/local/w1:p2/action", { action: "type", revision: 96, seq: 7, text: "rm -rf /" })).status, 400, "no free text, ever");
-  const ok = await post("/v1/agent/local/w1:p2/action", { action: "focus", revision: 96, seq: 7 });
-  assert.equal(ok.status, 200);
-  assert.ok(client.calls.some(([name, m, pane]) => name === "agentFocus" && m === "local" && pane === "w1:p2"));
 });
 
 test("approve and deny only for a blocked agent, and not yet implemented", async () => {
