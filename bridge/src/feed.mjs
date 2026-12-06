@@ -4,6 +4,7 @@
 // Polling beats `events.subscribe` here: herdr's event history is not durable, and a slow subscriber is sent
 // `events_lost` and disconnected. A poll of `agent list` is cheap and always complete.
 
+import { randomInt } from "node:crypto";
 import {
   countStatuses,
   machineAgents,
@@ -41,7 +42,8 @@ export class Feed {
     this.clock = clock;
     this.log = log;
     this.timing = { ...DEFAULTS, ...timing };
-    this.v = 1;
+    // A bar may still have the last bridge's version when the new bridge starts.
+    this.v = randomInt(1, 2 ** 48);
     this.machines = new Map([[LOCAL, newMachine(LOCAL, "Local")]]);
     this.lastLocalOk = Date.now();
     this.waiters = new Set();

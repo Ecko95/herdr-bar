@@ -75,10 +75,17 @@ export function settings(env = process.env) {
  * Pure apart from its defaults, so tests pass `osrelease` and `mode`.
  */
 export function wslInfo({ env = process.env, osrelease = readOsRelease(), mode = readWslMode } = {}) {
-  const wsl = Boolean(env.WSL_DISTRO_NAME) || /microsoft/i.test(osrelease);
+  const release = osrelease.trim();
+  const wsl = Boolean(env.WSL_DISTRO_NAME) || /microsoft/i.test(release);
   if (!wsl) return { wsl: false, mode: null };
-  const m = String((typeof mode === "function" ? mode() : mode) ?? "").trim().toLowerCase();
-  return { wsl: true, mode: m === "nat" || m === "mirrored" ? m : null };
+  // WSL 1 reports a Windows build with a Microsoft suffix, without the WSL 2 kernel's suffix.
+  if (/^\d+\.\d+\.\d+-\d+-Microsoft$/.test(release)) return { wsl: true, mode: "wsl1" };
+  const networkMode = String((typeof mode === "function" ? mode() : mode) ?? "").trim().toLowerCase();
+  return { wsl: true, mode: ["nat", "mirrored", "bridged"].includes(networkMode) ? networkMode : null };
+}
+
+export function wslNeedsForwarding({ wsl, mode }) {
+  return wsl && (mode === "nat" || mode === null);
 }
 
 function readOsRelease() {

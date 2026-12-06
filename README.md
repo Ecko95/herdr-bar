@@ -145,6 +145,9 @@ The bar runs one app at a time, so alerts arrive only while Herdr Bar is open.
 
 Install Node.js and the plugin inside WSL, next to herdr. `pair` notices WSL and prints the address to use.
 
+For WSL 1, use the Windows LAN address shown by `pair` and check Windows Firewall if the bar cannot connect.
+For WSL 2 already configured with bridged networking, use the distro's LAN address shown by `pair`.
+
 **The BUSY Bar Emulator on the same Windows PC** works with WSL's default NAT networking: Windows forwards its
 loopback to WSL. In PowerShell on Windows, allow the bridge's port, again each time the emulator starts:
 
@@ -178,7 +181,7 @@ New-NetFirewallHyperVRule -Name herdr-bar -DisplayName "Herdr Bar bridge" -Direc
 
 `pair` then lists Windows' own network address for the bar, and `127.0.0.1:8791` still works for the emulator.
 
-Without mirrored networking, forward the port from Windows, in PowerShell as administrator:
+In WSL 2 NAT mode, you can forward the port from Windows, in PowerShell as administrator:
 
 ```powershell
 $wslIp = (wsl hostname -I).Trim().Split()[0]
@@ -251,6 +254,7 @@ client outside your local network gets `403`.
 }
 ```
 
+- `v` starts at a new random value each bridge run and increases as the feed changes. Compare it for equality.
 - `status` is `blocked`, `done`, `working` or `idle`; herdr's `unknown` counts as `idle`.
 - `name` is the name the agent was started with, else its terminal title (Claude Code sets it to the task), else
   the folder it runs in, else the agent kind.

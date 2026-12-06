@@ -72,13 +72,13 @@ test("waitForChange resolves on a change or after the wait", async () => {
   const client = fakeClient({ machines: { local: json("agent-list.local.json") } });
   const feed = new Feed({ client, clock: () => 1000, log: quiet });
   const v = feed.v;
-  const t0 = Date.now();
+  const t0 = performance.now();
   await feed.waitForChange(v, 50);
-  assert.ok(Date.now() - t0 >= 40, "nothing changed: waited");
+  assert.ok(performance.now() - t0 >= 40, "nothing changed: waited");
   const waiting = feed.waitForChange(v, 5000);
   await feed.pollMachine("local");
   await waiting;
-  assert.ok(Date.now() - t0 < 2000, "woken by the change");
+  assert.ok(performance.now() - t0 < 2000, "woken by the change");
   await feed.waitForChange(v - 1, 5000); // already past: returns at once
 });
 

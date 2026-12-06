@@ -59,9 +59,21 @@ test("state: full first, then a tiny unchanged answer", async () => {
   assert.equal(stale.agents.length, 5);
 });
 
+test("a fresh bridge sends full state to a client holding the previous bridge's version", async (t) => {
+  const previous = await (await get("/v1/state")).json();
+  const restarted = new Feed({ client, clock: () => 2000 });
+  await restarted.pollMachine("local");
+  const replacement = createBridgeServer({ feed: restarted, client, token: TOKEN });
+  t.after(() => replacement.close());
+  const at = await listen(replacement);
+  const current = await (await get(`/v1/state?v=${previous.v}`, auth, at)).json();
+  assert.notEqual(current.v, previous.v);
+  assert.deepEqual(current.agents, previous.agents);
+});
+
 test("a long poll returns as soon as the state changes", async () => {
   const { v } = await (await get("/v1/state")).json();
-  const started = Date.now();
+  const started = performance.now();
   const pending = get(`/v1/state?v=${v}&wait=10`).then((r) => r.json());
   setTimeout(() => {
     const next = json("agent-list.local.json");
@@ -70,7 +82,7 @@ test("a long poll returns as soon as the state changes", async () => {
     feed.pollMachine("local");
   }, 100);
   const body = await pending;
-  assert.ok(Date.now() - started < 5000);
+  assert.ok(performance.now() - started < 5000);
   assert.equal(body.v, v + 1);
   assert.equal(body.counts.blocked, 0);
   client.machines.local = json("agent-list.local.json");
@@ -90,25 +102,32 @@ test("screen lines for one agent, capped and masked", async () => {
 test("a slow screen read answers 504 inside the bar's 5 s, then serves the finished read", { timeout: 15000 }, async () => {
   const slow = fakeClient({ machines: { local: json("agent-list.local.json") }, screen: "late line\n" });
   let reads = 0;
+  let finish;
   slow.agentRead = () => {
     reads += 1;
-    return new Promise((r) => setTimeout(() => r("late line\n"), 4500));
+    // Ends when the test says so, not on a timer: on a busy machine a timer let the second ask arrive first.
+    return new Promise((r) => (finish = () => r("late line\n")));
   };
   const slowFeed = new Feed({ client: slow, log: () => {} });
   await slowFeed.pollMachine("local");
   const s = createBridgeServer({ feed: slowFeed, client: slow, token: TOKEN });
   const at = await listen(s);
-  const t0 = Date.now();
-  const first = await get("/v1/agent/local/w1:p1/screen", auth, at);
-  assert.equal(first.status, 504);
-  assert.ok(Date.now() - t0 < 5000);
-  await new Promise((r) => setTimeout(r, 700));
-  const second = await get("/v1/agent/local/w1:p1/screen", auth, at);
-  assert.equal(second.status, 200);
-  assert.deepEqual((await second.json()).lines, ["late line"]);
-  assert.equal(reads, 1, "the slow read was shared, not started again");
-  s.close();
-  slowFeed.stop();
+  try {
+    const t0 = performance.now();
+    const first = await get("/v1/agent/local/w1:p1/screen", auth, at);
+    assert.equal(first.status, 504);
+    assert.ok(performance.now() - t0 < 5000);
+    finish();
+    const second = await get("/v1/agent/local/w1:p1/screen", auth, at);
+    assert.equal(second.status, 200);
+    assert.deepEqual((await second.json()).lines, ["late line"]);
+    assert.equal(reads, 1, "the slow read was shared, not started again");
+  } finally {
+    // A failed assertion must not leave the server open: that held the whole test file until the runner gave up.
+    s.closeAllConnections();
+    s.close();
+    slowFeed.stop();
+  }
 });
 
 test("actions are off by default", async () => {

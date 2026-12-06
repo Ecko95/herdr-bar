@@ -11,12 +11,14 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { platform } from "node:os";
+import { json } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { Feed } from "../src/feed.mjs";
 import { cliClient, herdrBin } from "../src/herdr.mjs";
 import { createBridgeServer } from "../src/server.mjs";
-import { emulatorCli, ensureDir, lanAddresses, loadToken, paths, settings, wslInfo } from "../src/config.mjs";
+import { emulatorCli, ensureDir, lanAddresses, loadToken, paths, settings, wslNeedsForwarding, wslInfo } from "../src/config.mjs";
 
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 /** With --exit-with-herdr, the bridge leaves once Local herdr has been unreachable this long. */
@@ -61,15 +63,21 @@ function savedToken() {
  * refusals too, so this works with an allow-list or a token file that changed; `tokenOk` says which.
  */
 async function probe(info) {
-  let host = info.bind && info.bind !== "0.0.0.0" && info.bind !== "::" ? info.bind : "127.0.0.1";
-  if (host.includes(":")) host = `[${host.replace("%", "%25")}]`;
+  const host = info.bind && info.bind !== "0.0.0.0" && info.bind !== "::" ? info.bind : "127.0.0.1";
   try {
-    const res = await fetch(`http://${host}:${info.port}/v1/health`, {
-      headers: { Authorization: `Bearer ${savedToken()}` },
-      signal: AbortSignal.timeout(2000),
+    // Pass the bind address directly because a URL cannot contain an IPv6 scope ID.
+    return await new Promise((resolve, reject) => {
+      get({
+        host,
+        port: info.port,
+        path: "/v1/health",
+        headers: { Authorization: `Bearer ${savedToken()}` },
+        signal: AbortSignal.timeout(2000),
+      }, async (res) => {
+        const body = await json(res).catch(() => null);
+        resolve({ ours: body?.pid === info.pid, tokenOk: res.statusCode === 200 });
+      }).on("error", reject);
     });
-    const body = await res.json().catch(() => null);
-    return { ours: body?.pid === info.pid, tokenOk: res.ok };
   } catch {
     return { ours: false, tokenOk: false };
   }
@@ -211,8 +219,8 @@ const README = "github.com/ecko95/herdr-bar";
 
 /** One line on what may stand between a real bar and the bridge, for each kind of computer. */
 function firewallHint(os, wsl) {
-  if (wsl.wsl) return `Real bars also need a Hyper-V firewall rule: ${README}#herdr-in-wsl`;
-  if (os === "win32") return "If the bar cannot connect, check Windows Firewall: see Windows in the README.";
+  if (wsl.wsl && wsl.mode !== "wsl1") return `Check the Hyper-V firewall for real bars: ${README}#herdr-in-wsl`;
+  if (os === "win32" || wsl.mode === "wsl1") return "If the bar cannot connect, check Windows Firewall: see Windows in the README.";
   if (os === "darwin") return "If macOS asks whether node may accept incoming connections, choose Allow.";
   return "If a firewall runs (ufw, firewalld), let your LAN reach this TCP port.";
 }
@@ -240,7 +248,7 @@ async function pair() {
   const os = platform();
   const wsl = wslInfo();
   // NAT (WSL's default): the bridge's addresses are inside the WSL VM. Windows reaches it on its loopback.
-  const nat = wsl.wsl && wsl.mode !== "mirrored";
+  const nat = wslNeedsForwarding(wsl);
   const hosts = bind !== "0.0.0.0" && bind !== "::" ? [`${bind}:${port}`] : lanAddresses().map((a) => `${a.address}:${port}`);
   const cli = emulatorCli(os, { forWindows: wsl.wsl });
 
@@ -252,7 +260,7 @@ async function pair() {
     console.log(`That address is for the BUSY Bar Emulator on this PC: herdr runs in WSL${wsl.mode ? ` (${wsl.mode})` : ""}.`);
     console.log(`A real BUSY Bar needs more setup under WSL: ${README}#herdr-in-wsl\n`);
   } else {
-    if (cli) console.log(`For the BUSY Bar Emulator on this computer, use 127.0.0.1:${port} instead.`);
+    if (cli && wsl.mode !== "bridged") console.log(`For the BUSY Bar Emulator on this computer, use 127.0.0.1:${port} instead.`);
     console.log(`${firewallHint(os, wsl)}\n`);
   }
   if (cli) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emulatorCli, isVirtualInterface, lanAddresses, wslInfo } from "../src/config.mjs";
+import { emulatorCli, isVirtualInterface, lanAddresses, wslNeedsForwarding, wslInfo } from "../src/config.mjs";
 
 test("WSL is detected from the distro variable or the kernel release", () => {
   assert.deepEqual(wslInfo({ env: { WSL_DISTRO_NAME: "Ubuntu" }, osrelease: "", mode: "nat\n" }), { wsl: true, mode: "nat" });
@@ -11,6 +11,20 @@ test("WSL is detected from the distro variable or the kernel release", () => {
 test("an old WSL without wslinfo reports an unknown mode", () => {
   assert.deepEqual(wslInfo({ env: { WSL_DISTRO_NAME: "Ubuntu" }, osrelease: "", mode: null }), { wsl: true, mode: null });
   assert.deepEqual(wslInfo({ env: { WSL_DISTRO_NAME: "Ubuntu" }, osrelease: "", mode: () => "virtioproxy" }), { wsl: true, mode: null });
+});
+
+test("WSL 1 and bridged WSL 2 pair to a LAN address", () => {
+  const wsl1 = wslInfo({ env: {}, osrelease: "4.4.0-19041-Microsoft\n", mode: null });
+  assert.equal(wsl1.mode, "wsl1");
+  assert.equal(wslNeedsForwarding(wsl1), false);
+
+  const wsl2 = { env: {}, osrelease: "5.15.167.4-microsoft-standard-WSL2" };
+  const bridged = wslInfo({ ...wsl2, mode: "bridged\n" });
+  assert.equal(bridged.mode, "bridged");
+  assert.equal(wslNeedsForwarding(bridged), false);
+  assert.equal(wslNeedsForwarding(wslInfo({ ...wsl2, mode: "mirrored" })), false);
+  assert.equal(wslNeedsForwarding(wslInfo({ ...wsl2, mode: "nat" })), true);
+  assert.equal(wslNeedsForwarding(wslInfo({ ...wsl2, mode: null })), true);
 });
 
 test("pair skips virtual adapters no bar can reach", () => {
