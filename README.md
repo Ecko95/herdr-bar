@@ -4,7 +4,8 @@ Your whole herd at a glance. Every agent, every machine, one bar.
 
 Herdr Bar puts every coding agent in your [herdr](https://herdr.dev/) session on a [BUSY Bar](https://busy.app):
 Claude Code, Codex, pi and any other agent herdr detects, on your computer and on every machine herdr reaches over
-SSH. The moment one is blocked on a question, the bar turns amber, blinks its light and tells you who needs you.
+SSH. When one is blocked on a question, its counter turns amber; if it is still waiting 20 seconds later, the bar
+blinks its light and tells you who needs you. Press Start and herdr brings that agent's pane to the front.
 
 It works alongside herdr's phone app. The bar is the ambient view on your desk: it tells you *that* an agent needs
 you. Your phone or laptop is where you answer it.

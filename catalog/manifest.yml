@@ -10,7 +10,7 @@ sourcecode:
 category: dev-monitoring
 short_description: Every coding agent in your herdr session, on every machine, with an alert the moment one is blocked.
 description: |-
-  Your whole herd at a glance. Herdr Bar shows every coding agent in your herdr session on the bar: Claude Code, Codex, pi and any other agent herdr detects, on your computer and on every machine herdr reaches over SSH. The moment one is blocked on a question, the bar turns amber, blinks its light, chimes once and tells you who needs you.
+  Your whole herd at a glance. Herdr Bar shows every coding agent in your herdr session on the bar: Claude Code, Codex, pi and any other agent herdr detects, on your computer and on every machine herdr reaches over SSH. When one is blocked on a question, its counter turns amber; if it is still waiting 20 seconds later, the bar blinks its light, chimes once and tells you who needs you. Press Start and herdr brings that agent's pane to the front on your computer.
 
   ## Install
 
