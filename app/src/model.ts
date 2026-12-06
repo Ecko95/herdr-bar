@@ -97,14 +97,20 @@ export function visibleAgents(state: State, showIdle: boolean): Agent[] {
 /** An alert is for one blocked spell of one agent: the same agent blocked again later alerts again. */
 export const alertId = (a: Agent) => `${a.key}@${a.since}`;
 
-/** The blocked agent to alert about: the newest one not yet seen on the alert screen. */
-export function nextAlert(state: State, acknowledged: ReadonlySet<string>): Agent | null {
+/** The newest blocked agent, skipping acknowledgements when supplied. */
+export function nextAlert(state: State, acknowledged?: ReadonlySet<string>): Agent | null {
   let pick: Agent | null = null;
   for (const a of state.agents) {
-    if (a.status !== "blocked" || acknowledged.has(alertId(a))) continue;
+    if (a.status !== "blocked" || acknowledged?.has(alertId(a))) continue;
     if (!pick || a.since > pick.since) pick = a;
   }
   return pick;
+}
+
+export function screenAgents(state: State, alert: Agent | null, openDetail: Agent | null) {
+  const back = alert ?? nextAlert(state);
+  const detail = !alert && openDetail?.key !== back?.key ? openDetail : null;
+  return { back, detail };
 }
 
 /** Acknowledgements for spells that ended are forgotten, so the set does not grow forever. */
@@ -115,13 +121,12 @@ export function pruneAcknowledged(state: State, acknowledged: Set<string>): void
 
 /** The one-line summary under the counters: what matters most right now. */
 export function summary(state: State): { text: string; status: Status | null } {
-  const first = (s: Status) => state.agents.find((a) => a.status === s);
-  const blocked = first("blocked");
+  const blocked = nextAlert(state);
   if (blocked) {
     const more = state.counts.blocked > 1 ? ` +${state.counts.blocked - 1}` : "";
     return { text: `${blocked.name} needs you - ${place(blocked, state.machines)}${more}`, status: "blocked" };
   }
-  const done = first("done");
+  const done = state.agents.find((a) => a.status === "done");
   if (done) return { text: `${done.name} done - ${place(done, state.machines)}`, status: "done" };
   if (state.counts.working > 0) return { text: `${state.counts.working} working`, status: "working" };
   if (state.agents.length > 0) return { text: "All quiet", status: null };

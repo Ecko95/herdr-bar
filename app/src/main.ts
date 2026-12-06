@@ -10,6 +10,7 @@ import {
   nextAlert,
   parseHosts,
   pruneAcknowledged,
+  screenAgents,
   shortHost,
   visibleAgents,
 } from "./model.ts";
@@ -24,7 +25,7 @@ import {
   messageScreen,
   setupBack,
 } from "./screens.ts";
-import manifest from "./appmeta/manifest.json";
+import manifest from "./appmeta/manifest.json" with { type: "json" };
 
 /** The name the app draws under; the device clears elements by it. */
 const APP = manifest.id;
@@ -43,7 +44,7 @@ const STALE_AFTER = 3;
 const TICK_MS = 1000;
 /** The firmware's LED blink lasts about 3 s; while an alert is on screen it is started again this often. */
 const LED_REPEAT_MS = 5000;
-/** How often the open agent's (or the blocked agent's) screen lines are read. */
+/** How often the back and detail screen lines are read. */
 const SCREEN_MS = 2000;
 /** Six: a question with its command or header and its choices; the back screen shows the last four. */
 const SCREEN_LINES = 6;
@@ -135,7 +136,8 @@ function main(): void {
   let blinkedFor = "";
 
   /** Last screen lines read, for the detail view and the back screen. */
-  let screenText: { key: string; lines: string[] } | null = null;
+  const screenText = new Map<string, string[]>();
+  const screenKey = (agent: Agent) => `${alertId(agent)}:${agent.status}`;
 
   const timers = new Map<ReturnType<typeof setTimeout>, () => void>();
   const report = (err: unknown) => console.error(`${APP}: ${err instanceof Error ? err.message : String(err)}`);
@@ -162,15 +164,8 @@ function main(): void {
     return 0;
   }
 
-  /** The agent whose screen lines are wanted: the one open in detail, else the first blocked one for the back. */
-  function screenTarget(): Agent | null {
-    if (!state) return null;
-    if (level === "detail") return findAgent(cursorKey);
-    return state.agents.find((a) => a.status === "blocked") ?? null;
-  }
-
   function linesFor(a: Agent | null): string[] | null {
-    return a && screenText?.key === a.key ? screenText.lines : null;
+    return a && (screenText.get(screenKey(a)) ?? null);
   }
 
   function screen(): { elements: Element[]; led: string | null } {
@@ -190,9 +185,8 @@ function main(): void {
     }
 
     const list = visible();
-    const blockedAgent = state.agents.find((a) => a.status === "blocked") ?? null;
-    const blockedLines = linesFor(blockedAgent);
-    const back = backScreen(state, list, blockedAgent && blockedLines ? { agent: blockedAgent, lines: blockedLines } : null);
+    const { back: blockedAgent } = screenAgents(state, alert, null);
+    const back = backScreen(state, list, blockedAgent ? { agent: blockedAgent, lines: linesFor(blockedAgent) ?? [] } : null);
     const pulse = tick % 2 === 1;
 
     if (alert) {
@@ -326,26 +320,34 @@ function main(): void {
     }
   }
 
-  /** Reads the screen lines the detail view or the back screen needs. */
+  async function readScreen(target: Agent): Promise<void> {
+    try {
+      const path = `${encodeURIComponent(target.machine)}/${encodeURIComponent(target.pane)}`;
+      const response = await fetch(`${base()}/v1/agent/${path}/screen?lines=${SCREEN_LINES}`, { headers: headers() });
+      const body = await response.text().catch(() => "");
+      if (!response.ok) return;
+      const lines = (JSON.parse(body) as { lines?: unknown }).lines;
+      const clean = Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string") : [];
+      const key = screenKey(target);
+      if (JSON.stringify(screenText.get(key)) !== JSON.stringify(clean)) {
+        screenText.set(key, clean);
+        void render();
+      }
+    } catch (err) {
+      report(err);
+    }
+  }
+
+  /** Reads the back and open detail independently, with one request when they show the same agent. */
   async function readScreens(): Promise<void> {
     while (!stopped) {
-      const target = screenTarget();
-      if (target && state) {
-        try {
-          const path = `${encodeURIComponent(target.machine)}/${encodeURIComponent(target.pane)}`;
-          const response = await fetch(`${base()}/v1/agent/${path}/screen?lines=${SCREEN_LINES}`, { headers: headers() });
-          const body = await response.text().catch(() => "");
-          if (response.ok) {
-            const lines = (JSON.parse(body) as { lines?: unknown }).lines;
-            const clean = Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string") : [];
-            const changed = screenText?.key !== target.key || JSON.stringify(screenText.lines) !== JSON.stringify(clean);
-            screenText = { key: target.key, lines: clean };
-            if (changed) void render();
-          }
-        } catch (err) {
-          report(err);
-        }
-      }
+      const openDetail = level === "detail" ? findAgent(cursorKey) : null;
+      const { back, detail } = state ? screenAgents(state, alert, openDetail) : { back: null, detail: null };
+      // An alert hides Detail temporarily, so keep its cached lines even when it is not being read.
+      const wanted = new Set([back, openDetail].filter((agent) => agent !== null).map(screenKey));
+      for (const key of screenText.keys()) if (!wanted.has(key)) screenText.delete(key);
+      if (back) await readScreen(back);
+      if (detail && !stopped) await readScreen(detail);
       await sleep(SCREEN_MS);
     }
   }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
 import {
   type Agent,
   type State,
@@ -11,6 +12,7 @@ import {
   parseHosts,
   place,
   pruneAcknowledged,
+  screenAgents,
   shortHost,
   summary,
   visibleAgents,
@@ -132,6 +134,24 @@ test("alerts: one per blocked spell, newest first, forgotten when it ends", () =
   assert.equal(nextAlert(again, seen)?.key, "b");
 });
 
+test("the back follows the active alert, then the newest blocked agent", () => {
+  const older = agent({ key: "codex", status: "blocked", since: 10 });
+  const newer = agent({ key: "claude", status: "blocked", since: 20 });
+  const two = stateOf([older, newer]);
+
+  assert.equal(screenAgents(two, nextAlert(two, new Set()), null).back, newer);
+  assert.equal(screenAgents(two, older, null).back, older, "an older alert can still be on the front");
+  assert.equal(screenAgents(two, null, null).back, newer, "the question stays after acknowledgement");
+});
+
+test("detail of a different agent still reads the blocked agent for the back", () => {
+  const blocked = herd.agents[0]!;
+  const detail = herd.agents[1]!;
+  assert.deepEqual(screenAgents(herd, null, detail), { back: blocked, detail });
+  assert.deepEqual(screenAgents(herd, null, blocked), { back: blocked, detail: null });
+  assert.deepEqual(screenAgents(herd, blocked, detail), { back: blocked, detail: null });
+});
+
 test("the summary line says what matters most", () => {
   assert.deepEqual(summary(herd), { text: "reviewer needs you - build-box", status: "blocked" });
   assert.deepEqual(summary(stateOf([agent({ status: "done" }), agent({ key: "x" })])), { text: "claude done - api", status: "done" });
@@ -139,6 +159,110 @@ test("the summary line says what matters most", () => {
   assert.deepEqual(summary(stateOf([])), { text: "No agents", status: null });
   const twoBlocked = stateOf([agent({ status: "blocked" }), agent({ key: "x", status: "blocked" })]);
   assert.equal(summary(twoBlocked).text, "claude needs you - api +1");
+});
+
+test("the herd summary names the same newest blocked agent as the back", () => {
+  const older = agent({ name: "codex", status: "blocked", since: 10 });
+  const newer = agent({ key: "m1/w1:p2", machine: "m1", name: "claude", status: "blocked", since: 20 });
+  const two = stateOf([older, newer]);
+
+  assert.equal(screenAgents(two, null, null).back, newer);
+  assert.deepEqual(summary(two), { text: "claude needs you - build-box +1", status: "blocked" });
+});
+
+async function startApp(t: TestContext, initial: State) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const elements = new Map<string, Element>();
+  const reads: { pane: string; finish: (line: string) => void }[] = [];
+  let stateReply = Promise.withResolvers<Response>();
+  let input!: (event: BusyInputEvent) => void;
+  Object.assign(globalThis, {
+    __BUSY_ADDR__: "device.test",
+    listen: (_type: string, handler: typeof input) => {
+      input = handler;
+      return () => {};
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "__BUSY_ADDR__");
+    Reflect.deleteProperty(globalThis, "listen");
+  });
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === "/api/apps/settings") return Response.json({ values: { host: "bridge.test:19000", token: ["test", "token"].join("-"), sound: false } });
+    if (path === "/api/display/draw") {
+      const body = JSON.parse(String(init?.body));
+      for (const id of body.element_ids ?? []) elements.delete(id);
+      for (const element of body.elements ?? []) elements.set(element.id, element);
+      return new Response("");
+    }
+    if (path === "/v1/state") return stateReply.promise;
+    const match = /^\/v1\/agent\/[^/]+\/([^/]+)\/screen$/.exec(path);
+    assert.ok(match, `unexpected request: ${path}`);
+    const reply = Promise.withResolvers<Response>();
+    reads.push({ pane: decodeURIComponent(match[1]!), finish: (line) => reply.resolve(Response.json({ lines: [line] })) });
+    return reply.promise;
+  });
+  async function publish(state: State) {
+    stateReply.resolve(Response.json(state));
+    stateReply = Promise.withResolvers<Response>();
+    await settle();
+  }
+  async function tickScreens() {
+    t.mock.timers.tick(2000);
+    await settle();
+  }
+
+  await import(`../src/main.ts?${encodeURIComponent(t.name)}`);
+  await settle();
+  await publish(initial);
+  return {
+    elements, reads, publish, tickScreens,
+    press: (key: "start" | "back") => input({ key, action: "short" }),
+    next: () => input({ key: "encoder", action: "clockwise", delta: 1 }),
+  };
+}
+
+test("dismissing an alert immediately restores the open Detail text", async (t) => {
+  const working = agent({});
+  const blocked = agent({ key: "local/w1:p2", pane: "w1:p2", name: "reviewer", status: "blocked" });
+  const app = await startApp(t, stateOf([working]));
+  app.press("start");
+  app.press("start");
+  await app.tickScreens();
+  assert.equal(app.reads[0]?.pane, working.pane);
+  app.reads[0]!.finish("Working output");
+  await settle();
+  assert.equal(app.elements.get("d_line")?.text, "Working output");
+
+  await app.publish(stateOf([blocked, working]));
+  assert.equal(app.elements.get("a_title")?.text, "reviewer needs you");
+  await app.tickScreens();
+  assert.deepEqual(app.reads.map((read) => read.pane), [working.pane, blocked.pane]);
+  app.reads[1]!.finish("Blocked question");
+  await settle();
+  app.press("back");
+  await settle();
+  assert.equal(app.elements.get("d_line")?.text, "Working output");
+});
+
+test("Detail waits for the back-screen request before fetching its own text", async (t) => {
+  const working = agent({});
+  const blocked = agent({ key: "local/w1:p2", pane: "w1:p2", name: "reviewer", status: "blocked" });
+  const app = await startApp(t, stateOf([blocked, working]));
+  app.press("back");
+  app.press("start");
+  app.next();
+  app.press("start");
+  await app.tickScreens();
+  assert.deepEqual(app.reads.map((read) => read.pane), [blocked.pane]);
+
+  app.reads[0]!.finish("Blocked question");
+  await settle();
+  assert.deepEqual(app.reads.map((read) => read.pane), [blocked.pane, working.pane]);
+  app.reads[1]!.finish("Working output");
+  await settle();
+  assert.equal(app.elements.get("d_line")?.text, "Working output");
 });
 
 test("herd screen: four counters, blocked pulsing", () => {
